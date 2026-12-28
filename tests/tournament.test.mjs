@@ -99,9 +99,10 @@ test('validateRegistration reports Arabic errors for every invalid field', () =>
   assert.equal(local.value.whatsapp, '01012345678');
 });
 
-test('buildRegistrationPayload builds a safe Discord embed with the account email', () => {
+test('buildRegistrationPayload builds a safe Discord embed and never includes the account email', () => {
   const payload = buildRegistrationPayload(
     { playerName: 'يوسف أحمد', gameId: 'PUBG-778899', whatsapp: '+201012345678' },
+    // Even if a caller passes an account object, it must be ignored.
     { email: 'player@example.com' }
   );
   assert.equal(payload.username, 'تسجيل البطولات');
@@ -115,15 +116,19 @@ test('buildRegistrationPayload builds a safe Discord embed with the account emai
     { name: 'اسم اللاعب', value: 'يوسف أحمد', inline: false },
     { name: 'الـ ID', value: 'PUBG-778899', inline: true },
     { name: 'واتساب', value: '+201012345678', inline: true },
-    { name: 'حساب التطبيق', value: 'player@example.com', inline: false },
   ]);
 
-  // Without an email the account field is omitted.
-  const noEmail = buildRegistrationPayload(
-    { playerName: 'لاعب', gameId: '1234', whatsapp: '01012345678' },
-    {}
-  );
-  assert.equal(noEmail.embeds[0].fields.length, 3);
+  // Privacy regression guard: no account email anywhere in the outgoing body.
+  const serialized = JSON.stringify(payload);
+  assert.equal(serialized.includes('player@example.com'), false);
+  assert.equal(serialized.includes('حساب التطبيق'), false);
+
+  const local = buildRegistrationPayload({
+    playerName: 'لاعب',
+    gameId: '1234',
+    whatsapp: '01012345678',
+  });
+  assert.equal(local.embeds[0].fields.length, 3);
 });
 
 test('inject script replaces the placeholder only in its target and rejects invalid URLs', async () => {

@@ -92,16 +92,14 @@ export function validateRegistration(raw = {}) {
 }
 
 // Discord webhook payload (rich embed) sent when a player registers.
-export function buildRegistrationPayload(value, account = {}) {
+// Only the three form fields are included: the account email is deliberately
+// never sent, so customer emails can never leak into the Discord channel.
+export function buildRegistrationPayload(value) {
   const fields = [
     { name: 'اسم اللاعب', value: value.playerName, inline: false },
     { name: 'الـ ID', value: value.gameId, inline: true },
     { name: 'واتساب', value: value.whatsapp, inline: true },
   ];
-  const email = account && typeof account.email === 'string' ? account.email.trim() : '';
-  if (email) {
-    fields.push({ name: 'حساب التطبيق', value: email, inline: false });
-  }
 
   return {
     username: 'تسجيل البطولات',

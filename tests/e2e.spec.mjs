@@ -1204,7 +1204,8 @@ test('guests must log in before tournament registration and keep the #tournament
   await expect(page.locator('#tournament-screen')).toBeVisible();
   await expect(page.locator('#home-screen')).toBeHidden();
   await expect(page).toHaveURL(/#tournament$/);
-  await expect(page.locator('#tournament-account-email')).toHaveText(USER.email);
+  // The account email must never be displayed on the tournament screen.
+  await expect(page.locator('#tournament-screen')).not.toContainText(USER.email);
 
   const discordLink = page.locator('#tournament-discord-link');
   await expect(discordLink).toHaveAttribute('href', TOURNAMENT_INVITE);
@@ -1317,8 +1318,10 @@ test('tournament registration validates fields and posts an embed to the Discord
     { name: 'اسم اللاعب', value: 'يوسف أحمد', inline: false },
     { name: 'الـ ID', value: 'PUBG-778899', inline: true },
     { name: 'واتساب', value: '+201012345678', inline: true },
-    { name: 'حساب التطبيق', value: USER.email, inline: false },
   ]);
+  // Privacy: the signed-in account email must never be part of the Discord payload.
+  expect(JSON.stringify(sent[0].body)).not.toContain(USER.email);
+  expect(JSON.stringify(sent[0].body)).not.toContain('حساب التطبيق');
 
   // Success state is shown and the form is cleared for the next player.
   await expect(page.locator('#tournament-success')).toBeVisible();

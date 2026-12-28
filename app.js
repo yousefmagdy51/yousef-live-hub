@@ -102,7 +102,6 @@ const els = {
   tournamentPlayerName: $('tournament-player-name'),
   tournamentGameId: $('tournament-game-id'),
   tournamentWhatsapp: $('tournament-whatsapp'),
-  tournamentAccountEmail: $('tournament-account-email'),
   tournamentClosed: $('tournament-closed'),
   tournamentMessage: $('tournament-message'),
   tournamentSubmit: $('tournament-submit'),
@@ -1374,7 +1373,6 @@ function updateTournamentAvailability() {
 
 function prepareTournamentScreen() {
   syncTournamentLinks();
-  els.tournamentAccountEmail.textContent = state.user ? state.user.email || '' : '';
   updateTournamentAvailability();
 }
 
@@ -1453,7 +1451,8 @@ async function handleTournamentSubmit(event) {
   state.tournamentBusy = true;
   setBusy(els.tournamentSubmit, true);
   try {
-    const payload = buildRegistrationPayload(result.value, { email: state.user.email || '' });
+    // Only the three form fields are sent; the account email stays private.
+    const payload = buildRegistrationPayload(result.value);
     const response = await fetch(tournamentConfig.webhookUrl.trim(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
