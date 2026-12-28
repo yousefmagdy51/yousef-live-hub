@@ -19,3 +19,16 @@ playwright/.cache/
 *.tmp
 .DS_Store
 Thumbs.db
+
+# Native builds (generated from the web sources)
+dist-native/
+src-tauri/target/
+src-tauri/gen/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+ios/App/App/public/
+ios/App/App/capacitor.config.json
+ios/App/CapApp-SPM/symlinks/

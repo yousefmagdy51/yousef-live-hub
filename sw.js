@@ -3,11 +3,11 @@
 // requests (those are cross-origin and bypass the worker entirely).
 // Bump CACHE_VERSION when releasing a new app shell.
 
-const CACHE_VERSION = 'v1.0.1';
+const CACHE_VERSION = 'v2.0.0';
 const CACHE_PREFIX = 'ylh-static-';
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
 
-// Everything the app needs to boot, including the shared ES modules.
+// Everything the app needs to boot, including the shared ES modules and fonts.
 const APP_SHELL = [
   './',
   './index.html',
@@ -21,6 +21,8 @@ const APP_SHELL = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
+  './fonts/cairo-arabic.woff2',
+  './fonts/cairo-latin.woff2',
 ];
 
 self.addEventListener('install', (event) => {
@@ -103,3 +105,31 @@ async function networkFirst(request, isNavigation) {
     });
   }
 }
+
+// Live notifications: clicking a notification focuses the app and opens the
+// live URL (or the channel page) in a browser tab.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl =
+    event.notification.data && typeof event.notification.data.url === 'string'
+      ? event.notification.data.url
+      : './';
+  const safeUrl = targetUrl.startsWith('https://') ? targetUrl : './';
+  event.waitUntil(
+    (async () => {
+      const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of clientList) {
+        if ('focus' in client) {
+          await client.focus();
+          if (safeUrl !== './' && 'openWindow' in self.clients) {
+            await self.clients.openWindow(safeUrl);
+          }
+          return;
+        }
+      }
+      if ('openWindow' in self.clients) {
+        await self.clients.openWindow(safeUrl === './' ? './' : safeUrl);
+      }
+    })()
+  );
+});

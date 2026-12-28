@@ -24,8 +24,20 @@ const els = {
   offlineBanner: $('offline-banner'),
   loadingScreen: $('loading-screen'),
 
-  // Auth screen
+  // Landing / Auth screen
   authScreen: $('auth-screen'),
+  authCard: $('auth-card'),
+  landingLoginBtn: $('landing-login-btn'),
+  landingRegisterBtn: $('landing-register-btn'),
+  publicLiveSection: $('public-live-section'),
+  publicLiveList: $('public-live-list'),
+  publicLiveStatusLine: $('public-live-status-line'),
+  publicLiveUnavailable: $('public-live-unavailable'),
+  publicChannelsLoading: $('public-channels-loading'),
+  publicChannelsError: $('public-channels-error'),
+  publicRetryChannelsBtn: $('public-retry-channels-btn'),
+  publicChannelsEmpty: $('public-channels-empty'),
+  publicChannelsList: $('public-channels-list'),
   authTabs: $('auth-tabs'),
   tabLogin: $('tab-login'),
   tabRegister: $('tab-register'),
@@ -53,6 +65,8 @@ const els = {
   homeScreen: $('home-screen'),
   homeUserEmail: $('home-user-email'),
   refreshLiveBtn: $('refresh-live-btn'),
+  notifyBtn: $('notify-btn'),
+  notifyBtnLabel: $('notify-btn-label'),
   adminOpenBtn: $('admin-open-btn'),
   logoutBtn: $('logout-btn'),
   verifyNotice: $('verify-notice'),
@@ -88,8 +102,23 @@ const els = {
   adminEmpty: $('admin-empty'),
   adminChannelsList: $('admin-channels-list'),
 
+  // Admin stats
+  statsVisits: $('stats-visits'),
+  statsInstalls: $('stats-installs'),
+  statsLogins: $('stats-logins'),
+  statsNote: $('stats-note'),
+
   toast: $('toast'),
 };
+
+// Local storage keys (all best-effort: storage can be blocked in private mode).
+const THEME_KEY = 'ylh-theme';
+const NOTIFY_KEY = 'ylh-notify';
+const INSTALL_KEY = 'ylh-install-tracked';
+const SESSION_VISIT_KEY = 'ylh-visit-logged';
+
+const EVENT_TYPES = Object.freeze(['visit', 'install', 'login']);
+const THEME_COLORS = Object.freeze({ dark: '#070b14', light: '#f2f6fc' });
 
 // ---------------------------------------------------------------------------
 // Constants and app state
@@ -141,6 +170,8 @@ const state = {
   editingId: null,
   formBusy: false,
   authMode: 'login',
+  theme: 'dark',
+  notifyEnabled: false,
 };
 
 let currentScreen = 'loading';
@@ -151,6 +182,8 @@ let liveTimer = null;
 let liveFetchToken = 0;
 let toastTimer = null;
 let pendingAuthError = null;
+let notifiedLiveIds = null;
+let statsToken = 0;
 
 // ---------------------------------------------------------------------------
 // Small UI helpers
@@ -237,6 +270,208 @@ function generateUuid() {
 }
 
 // ---------------------------------------------------------------------------
+// Local preferences: theme and live notifications
+// ---------------------------------------------------------------------------
+
+function readStorage(key) {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key, value) {
+  try {
+    window.localStorage.setItem(key, String(value));
+  } catch {
+    // Ignore storage failures (private mode / quota).
+  }
+}
+
+function applyTheme(theme) {
+  state.theme = theme;
+  document.documentElement.dataset.theme = theme;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', THEME_COLORS[theme] || THEME_COLORS.dark);
+}
+
+function initTheme() {
+  const saved = readStorage(THEME_KEY);
+  applyTheme(saved === 'light' ? 'light' : 'dark');
+  for (const btn of document.querySelectorAll('.theme-toggle')) {
+    btn.addEventListener('click', () => {
+      const next = state.theme === 'dark' ? 'light' : 'dark';
+      applyTheme(next);
+      writeStorage(THEME_KEY, next);
+    });
+  }
+}
+
+function notificationsSupported() {
+  return typeof window.Notification !== 'undefined';
+}
+
+function updateNotifyButton() {
+  if (!els.notifyBtn) return;
+  const enabled = state.notifyEnabled && notificationsSupported();
+  els.notifyBtn.setAttribute('aria-pressed', String(enabled));
+  if (els.notifyBtnLabel) {
+    els.notifyBtnLabel.textContent = enabled ? 'التنبيهات مفعّلة' : 'تنبيهات اللايف';
+  }
+}
+
+function currentLiveIds() {
+  return getMergedChannels().filter((item) => item.state.effectiveLive).map((item) => item.channel.id);
+}
+
+async function handleNotifyClick() {
+  if (!notificationsSupported()) {
+    showToast('المتصفح ده مش بيدعم الإشعارات', 'error');
+    return;
+  }
+  if (state.notifyEnabled) {
+    state.notifyEnabled = false;
+    writeStorage(NOTIFY_KEY, '0');
+    updateNotifyButton();
+    showToast('تم إيقاف تنبيهات اللايف', 'success');
+    return;
+  }
+  let permission = window.Notification.permission;
+  if (permission === 'default' && typeof window.Notification.requestPermission === 'function') {
+    try {
+      permission = await window.Notification.requestPermission();
+    } catch {
+      permission = 'denied';
+    }
+  }
+  if (permission !== 'granted') {
+    showToast('لازم تسمح بالإشعارات من المتصفح الأول', 'error');
+    return;
+  }
+  state.notifyEnabled = true;
+  writeStorage(NOTIFY_KEY, '1');
+  notifiedLiveIds = new Set(currentLiveIds());
+  updateNotifyButton();
+  showToast('تم تفعيل تنبيهات اللايف', 'success');
+}
+
+function initNotifyPreference() {
+  state.notifyEnabled =
+    readStorage(NOTIFY_KEY) === '1' &&
+    notificationsSupported() &&
+    window.Notification.permission === 'granted';
+  updateNotifyButton();
+  if (els.notifyBtn) els.notifyBtn.addEventListener('click', handleNotifyClick);
+}
+
+function showLiveNotification(item) {
+  const name = item.channel.name || 'قناة';
+  const title = `${name} طلعت لايف دلوقتي!`;
+  const options = {
+    body: 'اضغط عشان تفتح البث المباشر',
+    icon: 'icons/icon-192.png',
+    badge: 'icons/icon-192.png',
+    tag: `ylh-live-${item.channel.id}`,
+    data: { url: item.state.href || location.href },
+  };
+  const fallback = () => {
+    try {
+      const notification = new window.Notification(title, options);
+      notification.onclick = () => {
+        window.focus();
+        if (options.data.url) window.open(options.data.url, '_blank', 'noopener');
+      };
+    } catch {
+      // Notifications are a progressive enhancement; never block rendering.
+    }
+  };
+  if (navigator.serviceWorker && navigator.serviceWorker.ready) {
+    navigator.serviceWorker.ready
+      .then((registration) => registration.showNotification(title, options))
+      .catch(fallback);
+  } else {
+    fallback();
+  }
+}
+
+function maybeNotifyLive(merged) {
+  if (!state.notifyEnabled || !notificationsSupported()) return;
+  if (window.Notification.permission !== 'granted') return;
+  const liveItems = merged.filter((item) => item.state.effectiveLive);
+  const liveIds = new Set(liveItems.map((item) => item.channel.id));
+  if (notifiedLiveIds === null) {
+    notifiedLiveIds = liveIds;
+    return;
+  }
+  const fresh = liveItems.filter((item) => !notifiedLiveIds.has(item.channel.id));
+  notifiedLiveIds = liveIds;
+  for (const item of fresh) showLiveNotification(item);
+}
+
+// ---------------------------------------------------------------------------
+// Anonymous usage events (no personal data) and admin statistics
+// ---------------------------------------------------------------------------
+
+function logEvent(type) {
+  if (!EVENT_TYPES.includes(type)) return;
+  if (!backend || typeof backend.logEvent !== 'function') return;
+  try {
+    Promise.resolve(backend.logEvent(type)).catch(() => {});
+  } catch {
+    // Analytics must never break the app.
+  }
+}
+
+function trackVisitOnce() {
+  try {
+    if (window.sessionStorage.getItem(SESSION_VISIT_KEY)) return;
+    window.sessionStorage.setItem(SESSION_VISIT_KEY, '1');
+  } catch {
+    // Session storage blocked: still count the visit once per page load.
+  }
+  logEvent('visit');
+}
+
+function isStandaloneDisplay() {
+  const mediaMatch =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(display-mode: standalone)').matches;
+  return mediaMatch || window.navigator.standalone === true;
+}
+
+function trackInstallIfNeeded() {
+  if (!isStandaloneDisplay()) return;
+  if (readStorage(INSTALL_KEY) === '1') return;
+  writeStorage(INSTALL_KEY, '1');
+  logEvent('install');
+}
+
+function formatStat(value) {
+  const num = Number(value);
+  return Number.isFinite(num) ? num.toLocaleString('en-US') : '—';
+}
+
+async function loadAdminStats() {
+  const token = ++statsToken;
+  if (els.statsNote) els.statsNote.hidden = true;
+  try {
+    if (!backend || typeof backend.getStats !== 'function') throw new Error('stats_unavailable');
+    const stats = await backend.getStats();
+    if (token !== statsToken) return;
+    els.statsVisits.textContent = formatStat(stats && stats.visits);
+    els.statsInstalls.textContent = formatStat(stats && stats.installs);
+    els.statsLogins.textContent = formatStat(stats && stats.logins);
+  } catch {
+    if (token !== statsToken) return;
+    els.statsVisits.textContent = '—';
+    els.statsInstalls.textContent = '—';
+    els.statsLogins.textContent = '—';
+    if (els.statsNote) els.statsNote.hidden = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Backend: real Firebase SDK (dynamic import) or Playwright test fake
 // ---------------------------------------------------------------------------
 
@@ -256,7 +491,18 @@ async function createFirebaseBackend() {
   } catch {
     // Fall back to the SDK default persistence if the browser rejects it.
   }
-  const db = storeSdk.getFirestore(app);
+  // Full offline support: Firestore persistent cache keeps previously loaded
+  // channels and admin data available without a network connection.
+  let db;
+  try {
+    db = storeSdk.initializeFirestore(app, {
+      localCache: storeSdk.persistentLocalCache({
+        tabManager: storeSdk.persistentMultipleTabManager(),
+      }),
+    });
+  } catch {
+    db = storeSdk.getFirestore(app);
+  }
   const googleProvider = new authSdk.GoogleAuthProvider();
 
   const toUser = (firebaseUser) =>
@@ -385,6 +631,45 @@ async function createFirebaseBackend() {
         updatedAt: storeSdk.serverTimestamp(),
       });
     },
+
+    // Anonymous usage events; failures are ignored by the caller.
+    async logEvent(type) {
+      if (!EVENT_TYPES.includes(type)) return;
+      await storeSdk.addDoc(storeSdk.collection(db, 'events'), {
+        type,
+        createdAt: storeSdk.serverTimestamp(),
+      });
+    },
+
+    async getStats() {
+      const pairs = [
+        ['visit', 'visits'],
+        ['install', 'installs'],
+        ['login', 'logins'],
+      ];
+      const entries = await Promise.all(
+        pairs.map(async ([type, key]) => {
+          try {
+            const snapshot = await storeSdk.getCountFromServer(
+              storeSdk.query(
+                storeSdk.collection(db, 'events'),
+                storeSdk.where('type', '==', type)
+              )
+            );
+            return [key, snapshot.data().count];
+          } catch {
+            return [key, null];
+          }
+        })
+      );
+      const stats = Object.fromEntries(entries);
+      if (Object.values(stats).every((value) => value === null)) {
+        const error = new Error('stats_unavailable');
+        error.code = 'permission-denied';
+        throw error;
+      }
+      return stats;
+    },
   };
 }
 
@@ -472,6 +757,7 @@ async function route(epoch) {
     updateHomeHeader();
     showScreen('admin');
     renderAdminChannels();
+    loadAdminStats();
     return;
   }
 
@@ -690,14 +976,24 @@ function restartChannelsSubscription() {
 // ---------------------------------------------------------------------------
 
 async function loadLive() {
-  if (!state.user || !backend) return;
+  if (!backend) return;
   const token = ++liveFetchToken;
   state.liveLoading = true;
   setBusy(els.refreshLiveBtn, true);
 
   try {
     // Query string + no-store bypass any intermediate cache; the SW ignores it.
-    const response = await fetch(`live.json?t=${Date.now()}`, { cache: 'no-store' });
+    // Native wrappers load the page from their own bundle, so they read the
+    // published live.json over HTTPS instead of the bundled copy.
+    const isNative =
+      typeof window.Capacitor === 'object' &&
+      window.Capacitor !== null &&
+      typeof window.Capacitor.isNativePlatform === 'function' &&
+      window.Capacitor.isNativePlatform();
+    const liveUrl = isNative
+      ? `https://yousefmagdy51.github.io/yousef-live-hub/live.json?t=${Date.now()}`
+      : `live.json?t=${Date.now()}`;
+    const response = await fetch(liveUrl, { cache: 'no-store' });
     if (!response.ok) throw new Error('live_http_error');
     const data = await response.json();
     if (token !== liveFetchToken) return;
@@ -757,10 +1053,8 @@ function buildChannelCard(item) {
     card.href = href;
     card.target = '_blank';
     card.rel = 'noopener noreferrer';
-    card.setAttribute(
-      'aria-label',
-      `${channel.name || 'قناة'} على ${platformLabel}${liveState.effectiveLive ? ' - لايف دلوقتي' : ''} (يفتح في تبويب جديد)`
-    );
+    // The accessible name comes from the visible card content (platform,
+    // name, LIVE badge and call to action) so it always matches the label.
   }
 
   const top = document.createElement('div');
@@ -802,36 +1096,89 @@ function getMergedChannels(now = Date.now()) {
 function renderChannelLists() {
   const now = Date.now();
   const merged = getMergedChannels(now);
+
+  if (state.user) {
+    const liveChannels = merged.filter((item) => item.state.effectiveLive);
+
+    // Live section is visible only when at least one channel is live (FR-HOME-1).
+    els.liveSection.hidden = liveChannels.length === 0;
+    els.liveList.replaceChildren(...liveChannels.map(buildChannelCard));
+
+    els.liveUnavailable.hidden = state.liveAvailable;
+
+    const updatedMs = Date.parse(state.liveData && state.liveData.updatedAt);
+    if (state.liveAvailable && Number.isFinite(updatedMs)) {
+      const fresh = isLiveDataFresh(state.liveData, now);
+      els.liveStatusLine.textContent = `آخر تحديث لحالة اللايف: ${formatRelativeTime(updatedMs, now)}${
+        fresh ? '' : ' — البيانات قديمة، الحالة التلقائية متجاهلة'
+      }`;
+      els.liveStatusLine.hidden = false;
+    } else {
+      els.liveStatusLine.hidden = true;
+      els.liveStatusLine.textContent = '';
+    }
+
+    els.channelsLoading.hidden = state.channelsStatus !== 'loading';
+    els.channelsError.hidden = state.channelsStatus !== 'error';
+    els.channelsEmpty.hidden = !(state.channelsStatus === 'ready' && state.channels.length === 0);
+
+    if (state.channelsStatus === 'ready') {
+      els.channelsList.replaceChildren(...merged.map(buildChannelCard));
+      els.channelsList.hidden = merged.length === 0;
+    } else {
+      els.channelsList.replaceChildren();
+      els.channelsList.hidden = true;
+    }
+  } else {
+    // Guest: keep the signed-in home DOM empty until login.
+    els.liveSection.hidden = true;
+    els.liveList.replaceChildren();
+    els.liveStatusLine.hidden = true;
+    els.liveStatusLine.textContent = '';
+    els.liveUnavailable.hidden = true;
+    els.channelsLoading.hidden = true;
+    els.channelsError.hidden = true;
+    els.channelsEmpty.hidden = true;
+    els.channelsList.replaceChildren();
+    els.channelsList.hidden = true;
+  }
+
+  renderPublicLists(merged, now);
+  if (state.user) maybeNotifyLive(merged);
+}
+
+// Public landing preview for guests (the channels collection is public read).
+function renderPublicLists(merged, now) {
   const liveChannels = merged.filter((item) => item.state.effectiveLive);
 
-  // Live section is visible only when at least one channel is live (FR-HOME-1).
-  els.liveSection.hidden = liveChannels.length === 0;
-  els.liveList.replaceChildren(...liveChannels.map(buildChannelCard));
-
-  els.liveUnavailable.hidden = state.liveAvailable;
+  els.publicLiveSection.hidden = liveChannels.length === 0;
+  els.publicLiveList.replaceChildren(...liveChannels.map(buildChannelCard));
+  els.publicLiveUnavailable.hidden = state.liveAvailable;
 
   const updatedMs = Date.parse(state.liveData && state.liveData.updatedAt);
   if (state.liveAvailable && Number.isFinite(updatedMs)) {
     const fresh = isLiveDataFresh(state.liveData, now);
-    els.liveStatusLine.textContent = `آخر تحديث لحالة اللايف: ${formatRelativeTime(updatedMs, now)}${
+    els.publicLiveStatusLine.textContent = `آخر تحديث لحالة اللايف: ${formatRelativeTime(updatedMs, now)}${
       fresh ? '' : ' — البيانات قديمة، الحالة التلقائية متجاهلة'
     }`;
-    els.liveStatusLine.hidden = false;
+    els.publicLiveStatusLine.hidden = false;
   } else {
-    els.liveStatusLine.hidden = true;
-    els.liveStatusLine.textContent = '';
+    els.publicLiveStatusLine.hidden = true;
+    els.publicLiveStatusLine.textContent = '';
   }
 
-  els.channelsLoading.hidden = state.channelsStatus !== 'loading';
-  els.channelsError.hidden = state.channelsStatus !== 'error';
-  els.channelsEmpty.hidden = !(state.channelsStatus === 'ready' && state.channels.length === 0);
+  els.publicChannelsLoading.hidden = state.channelsStatus !== 'loading';
+  els.publicChannelsError.hidden = state.channelsStatus !== 'error';
+  els.publicChannelsEmpty.hidden = !(
+    state.channelsStatus === 'ready' && merged.length === 0
+  );
 
   if (state.channelsStatus === 'ready') {
-    els.channelsList.replaceChildren(...merged.map(buildChannelCard));
-    els.channelsList.hidden = merged.length === 0;
+    els.publicChannelsList.replaceChildren(...merged.map(buildChannelCard));
+    els.publicChannelsList.hidden = merged.length === 0;
   } else {
-    els.channelsList.replaceChildren();
-    els.channelsList.hidden = true;
+    els.publicChannelsList.replaceChildren();
+    els.publicChannelsList.hidden = true;
   }
 }
 
@@ -1134,6 +1481,18 @@ async function onAuthUser(user) {
     renderAdminChannels();
     showScreen('auth');
 
+    notifiedLiveIds = null;
+    updateNotifyButton();
+
+    // Guests still get the public landing preview (channels are public data).
+    startChannelsSubscription();
+    if (liveTimer === null) {
+      loadLive();
+      liveTimer = setInterval(() => {
+        loadLive();
+      }, LIVE_POLL_INTERVAL_MS);
+    }
+
     if (pendingAuthError) {
       showFormMessage(els.authGlobalMessage, pendingAuthError);
       pendingAuthError = null;
@@ -1166,15 +1525,18 @@ async function onAuthUser(user) {
     state.editingId = null;
     state.liveData = null;
     state.liveAvailable = true;
+    notifiedLiveIds = null;
     resetChannelForm();
+    logEvent('login');
   }
 
   updateHomeHeader();
+  updateNotifyButton();
   startChannelsSubscription();
   if (liveTimer === null) {
     loadLive();
     liveTimer = setInterval(() => {
-      if (state.user) loadLive();
+      loadLive();
     }, LIVE_POLL_INTERVAL_MS);
   }
 
@@ -1226,6 +1588,15 @@ function updateOnlineStatus() {
 }
 
 function registerServiceWorker() {
+  // Native Capacitor shells bundle the app locally; skip the web SW there.
+  if (
+    typeof window.Capacitor === 'object' &&
+    window.Capacitor !== null &&
+    typeof window.Capacitor.isNativePlatform === 'function' &&
+    window.Capacitor.isNativePlatform()
+  ) {
+    return;
+  }
   if (!('serviceWorker' in navigator)) return;
   const start = () => {
     navigator.serviceWorker
@@ -1252,7 +1623,16 @@ function showFatal(message) {
 // ---------------------------------------------------------------------------
 
 function bindEvents() {
-  // Auth screen
+  // Landing + auth screen
+  const openAuthForm = (mode) => {
+    setAuthMode(mode, true);
+    if (els.authCard && typeof els.authCard.scrollIntoView === 'function') {
+      els.authCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
+  els.landingLoginBtn.addEventListener('click', () => openAuthForm('login'));
+  els.landingRegisterBtn.addEventListener('click', () => openAuthForm('register'));
+  els.publicRetryChannelsBtn.addEventListener('click', restartChannelsSubscription);
   els.tabLogin.addEventListener('click', () => setAuthMode('login', true));
   els.tabRegister.addEventListener('click', () => setAuthMode('register', true));
   els.forgotLink.addEventListener('click', () => setAuthMode('forgot', true));
@@ -1307,6 +1687,8 @@ function bindEvents() {
 }
 
 async function init() {
+  initTheme();
+  initNotifyPreference();
   bindEvents();
   updateOnlineStatus();
   registerServiceWorker();
@@ -1321,6 +1703,15 @@ async function init() {
     }
     return;
   }
+
+  // Anonymous usage counters (no personal data) and install tracking.
+  trackVisitOnce();
+  trackInstallIfNeeded();
+  window.addEventListener('appinstalled', () => {
+    writeStorage(INSTALL_KEY, '1');
+    logEvent('install');
+    showToast('تم تثبيت التطبيق على جهازك', 'success');
+  });
 
   try {
     await backend.getRedirectResult();

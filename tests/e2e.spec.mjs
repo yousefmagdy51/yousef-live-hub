@@ -138,8 +138,14 @@ test('login screen comes first, guests see no channels, and login shows them', a
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
 
-  // Guests never receive channel data: no channel card exists before login.
-  await expect(page.locator('.channel-card')).toHaveCount(0);
+  // Landing page shows a public preview of the channels for guests, while the
+  // signed-in home list stays empty until login.
+  await expect(page.locator('#public-channels-list .channel-card')).toHaveCount(2);
+  await expect(page.locator('#public-channels-list .channel-name')).toHaveText([
+    YT_CHANNEL.name,
+    TWITCH_CHANNEL.name,
+  ]);
+  await expect(page.locator('#channels-list .channel-card')).toHaveCount(0);
   await expect(page.locator('#channels-list')).toBeHidden();
 
   await loginAs(page, USER);
@@ -833,4 +839,97 @@ test('privacy policy page is reachable from the login screen', async ({ page }) 
   await page.locator('.back-link').first().click();
   await expect(page.locator('#auth-screen')).toBeVisible();
   await expect(page.locator('#login-form')).toBeVisible();
+});
+
+test('landing shows a public live preview and CTA buttons open the right forms', async ({ page }) => {
+  await setupApp(page, {
+    seed: { users: [USER], channels: [YT_CHANNEL, MANUAL_TIKTOK] },
+  });
+  await page.goto('/');
+  await expect(page.locator('#auth-screen')).toBeVisible();
+
+  await expect(page.locator('#public-live-section')).toBeVisible();
+  const publicLive = page.locator('#public-live-list .channel-card');
+  await expect(publicLive).toHaveCount(1);
+  await expect(publicLive.locator('.channel-name')).toHaveText(MANUAL_TIKTOK.name);
+  await expect(publicLive).toHaveAttribute('href', MANUAL_TIKTOK.url);
+  await expect(page.locator('#public-channels-list .channel-card')).toHaveCount(2);
+
+  await page.locator('#landing-register-btn').click();
+  await expect(page.locator('#register-form')).toBeVisible();
+  await expect(page.locator('#register-email')).toBeFocused();
+});
+
+test('theme toggle switches between dark and light and persists after reload', async ({ page }) => {
+  await setupApp(page, { seed: { users: [USER], channels: [YT_CHANNEL] } });
+  await page.goto('/');
+  await expect(page.locator('#auth-screen')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+  await page.locator('#auth-screen .theme-toggle').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+  await page.reload();
+  await expect(page.locator('#auth-screen')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+});
+
+test('live notifications can be enabled after browser permission is granted', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.Notification = class FakeNotification {
+      static permission = 'default';
+      static async requestPermission() {
+        window.Notification.permission = 'granted';
+        return 'granted';
+      }
+    };
+  });
+  await setupApp(page, { seed: { users: [USER], channels: [YT_CHANNEL] } });
+  await page.goto('/');
+  await loginAs(page, USER);
+
+  const notifyBtn = page.locator('#notify-btn');
+  await expect(notifyBtn).toHaveAttribute('aria-pressed', 'false');
+  await notifyBtn.click();
+  await expect(notifyBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#notify-btn-label')).toHaveText('التنبيهات مفعّلة');
+
+  await notifyBtn.click();
+  await expect(notifyBtn).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('anonymous events are recorded and admin statistics show their counts', async ({ page }) => {
+  await setupApp(page, {
+    seed: { users: [USER, ADMIN], admins: [ADMIN.uid], channels: [YT_CHANNEL] },
+  });
+  await page.goto('/');
+  await expect(page.locator('#auth-screen')).toBeVisible();
+  await loginAs(page, ADMIN);
+
+  await page.locator('#admin-open-btn').click();
+  await expect(page.locator('#admin-screen')).toBeVisible();
+  await expect(page.locator('#stats-visits')).toHaveText('1');
+  await expect(page.locator('#stats-installs')).toHaveText('0');
+  await expect(page.locator('#stats-logins')).toHaveText('1');
+
+  await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
+  await page.locator('#admin-back-btn').click();
+  await expect(page.locator('#home-screen')).toBeVisible();
+  await page.locator('#admin-open-btn').click();
+  await expect(page.locator('#stats-installs')).toHaveText('1');
+});
+
+test('admin statistics degrade gracefully when the events collection is unavailable', async ({ page }) => {
+  await setupApp(page, {
+    seed: { users: [ADMIN], admins: [ADMIN.uid], channels: [YT_CHANNEL], failStats: true },
+  });
+  await page.goto('/');
+  await expect(page.locator('#auth-screen')).toBeVisible();
+  await loginAs(page, ADMIN);
+  await page.locator('#admin-open-btn').click();
+  await expect(page.locator('#admin-screen')).toBeVisible();
+  await expect(page.locator('#stats-visits')).toHaveText('—');
+  await expect(page.locator('#stats-installs')).toHaveText('—');
+  await expect(page.locator('#stats-logins')).toHaveText('—');
+  await expect(page.locator('#stats-note')).toBeVisible();
 });

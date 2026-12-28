@@ -40,6 +40,8 @@ export function installFakeBackend(seed = {}) {
       resetEmails: [],
       verificationEmails: 0,
       failChannels: seed.failChannels === true,
+      failStats: seed.failStats === true,
+      events: [],
     };
     for (const user of seed.users || []) {
       fresh.users.push({
@@ -315,6 +317,24 @@ export function installFakeBackend(seed = {}) {
       channel.updatedAt = new Date().toISOString();
       persist();
       emitChannels();
+    },
+
+    // --- Anonymous usage events ---
+    async logEvent(type) {
+      if (!['visit', 'install', 'login'].includes(type)) return;
+      db.events.push({ type, createdAt: new Date().toISOString() });
+      persist();
+    },
+
+    async getStats() {
+      requireAdmin();
+      if (db.failStats) throw fail('permission-denied');
+      const count = (type) => db.events.filter((event) => event.type === type).length;
+      return {
+        visits: count('visit'),
+        installs: count('install'),
+        logins: count('login'),
+      };
     },
   };
 

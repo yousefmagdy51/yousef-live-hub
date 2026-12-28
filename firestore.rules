@@ -25,5 +25,15 @@ service cloud.firestore {
       allow read: if request.auth != null && request.auth.uid == uid;
       allow write: if false;
     }
+
+    // Anonymous usage counters shown in the admin dashboard. Each document
+    // holds only an event type and the server timestamp; nobody can read
+    // individual events except admins, and nobody can edit or delete them.
+    match /events/{eventId} {
+      allow create: if request.resource.data.keys().hasOnly(['type', 'createdAt'])
+        && request.resource.data.type in ['visit', 'install', 'login']
+        && request.resource.data.createdAt == request.time;
+      allow read, update, delete: if isAdmin();
+    }
   }
 }

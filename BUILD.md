@@ -2,7 +2,9 @@
 
 خطوات تشغيل ونشر **Yousef Live Hub** بتكلفة صفر جنيه على الخطط المجانية.
 
-## الحالة الحالية (منشور ويعمل)
+## الحالة الحالية (الإصدار 2.0 — منشور ويعمل)
+
+> **جديد في 2.0:** صفحة هبوط عامة مع معاينة القنوات، وضع فاتح/داكن، تنبيهات لايف، أوفلاين كامل عبر Firestore Persistent Cache، إحصائيات مجهولة في لوحة الأدمن (تحتاج نشر `firestore.rules` المحدّث)، وأغلفة أصلية Android/iOS (Capacitor) وWindows (Tauri).
 
 - **الموقع المباشر:** https://yousefmagdy51.github.io/yousef-live-hub/
 - **المستودع:** https://github.com/yousefmagdy51/yousef-live-hub (عام، وGitHub Pages منشور من `main` / root).
@@ -108,7 +110,51 @@
 ## 8. الاختبار المحلي
 
 ```bash
-npm install
+npm ci
 npm test
 npm run test:e2e
 ```
+
+## 9. نشر قواعد Firestore المحدّثة (مجموعة `events`)
+
+الإحصائيات المجهولة في لوحة الأدمن تحتاج مجموعة `events` والقواعد الموجودة في `firestore.rules`:
+
+1. افتح Firebase Console → Firestore Database → Rules.
+2. الصق محتوى `firestore.rules` بالكامل واضغط **Publish**.
+3. (اختياري عبر Firebase CLI): `firebase deploy --only firestore:rules --project yousef-live-hub`.
+
+من غير نشر القواعد، التطبيق يشتغل عادي لكن الإحصائيات هتظهر «—» مع ملاحظة «الإحصائيات مش متاحة دلوقتي»، وأحداث الزيارات/التثبيت لن تُسجّل.
+
+## 10. بناء التطبيقات الأصلية
+
+### المتطلبات
+
+| المنصة | المتطلبات |
+| --- | --- |
+| Android | Android Studio + JDK 21 (يأتي مع Android Studio) |
+| iOS | macOS + Xcode 16+ (لا يمكن البناء على Windows) |
+| Windows | Rust + Microsoft C++ Build Tools + WebView2 (موجود افتراضيًا في Windows 11) |
+
+### الخطوات
+
+```bash
+npm ci
+npm run build:native     # ينسخ ملفات الويب إلى dist-native/
+npm run cap:sync         # يحدّث مشروعي android/ و ios/
+npm run cap:android      # يفتح Android Studio لبناء APK/AAB
+npm run cap:ios          # على macOS فقط: يفتح Xcode لبناء IPA
+npm run tauri:build      # يبني تطبيق Windows (EXE/MSI) في src-tauri/target/release/bundle
+```
+
+### ملاحظات مهمة للأغلفة الأصلية
+
+- **live.json:** التطبيق الأصلي يقرأ `live.json` المنشور من GitHub Pages عبر HTTPS (`https://yousefmagdy51.github.io/yousef-live-hub/live.json`).
+- **Firebase Auth على الموبايل:** سجّل الدخول بالإيميل/الباسورد يشتغل مباشرة. دخول Google داخل WebView على iOS/Android قد يحتاج إضافة Capacitor plugin مثل `@capacitor-firebase/authentication` أو `@capacitor/browser` لتفادي حظر النوافذ المنبثقة.
+- **نطاقات Firebase Authorized domains:** أضف `localhost` لو مش موجود (لـ Capacitor Android) وإن لزم أضف النطاق المخصص.
+- **تحديث الأصول:** بعد أي تعديل في ملفات الويب شغّل `npm run cap:sync` قبل بناء Android/iOS، و`npm run tauri:build` لسطح المكتب.
+
+## 11. تثبيت PWA على الأجهزة
+
+- **Android (Chrome):** افتح الرابط → القائمة ⋮ → Install app / إضافة إلى الشاشة الرئيسية.
+- **Windows/Mac (Chrome/Edge):** افتح الرابط → أيقونة التثبيت في شريط العناوين، أو القائمة → Install app.
+- **iPhone/iPad (Safari):** افتح الرابط → Share → Add to Home Screen.
