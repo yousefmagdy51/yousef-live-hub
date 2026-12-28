@@ -13,6 +13,7 @@
   "categories": ["entertainment", "social"],
   "theme_color": "#070b14",
   "background_color": "#070b14",
+  "prefer_related_applications": false,
   "icons": [
     {
       "src": "icons/icon-192.png",
@@ -31,6 +32,29 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "store/screenshots/android-phone-dark-landing.png",
+      "sizes": "1080x2400",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "صفحة الهبوط — الوضع الداكن"
+    },
+    {
+      "src": "store/screenshots/android-phone-light-landing.png",
+      "sizes": "1080x2400",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "صفحة الهبوط — الوضع الفاتح"
+    },
+    {
+      "src": "store/screenshots/ios-ipad-13-dark-landing.png",
+      "sizes": "2048x2732",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "يوسف لايف هب على الشاشات الكبيرة"
     }
   ]
 }

@@ -8,6 +8,7 @@
   <meta name="theme-color" content="#070b14">
   <title>سياسة الخصوصية — يوسف لايف هب</title>
   <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <script src="theme-init.js"></script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -18,12 +19,13 @@
 
     <article class="legal-card">
       <h1>سياسة الخصوصية</h1>
-      <p class="legal-meta">آخر تحديث: 2026-12-28 — الإصدار 2.0</p>
+      <p class="legal-meta">آخر تحديث: 2026-12-28 — الإصدار 2.1</p>
 
       <p>
         تشرح هذه الصفحة كيف يتعامل برنامج <strong>يوسف لايف هب (Yousef Live Hub)</strong>
         مع بياناتك عند إنشاء حساب واستخدام التطبيق. المسؤول عن تشغيل البرنامج هو:
-        <strong>يوسف</strong>.
+        <strong>يوسف</strong>. باستخدامك البرنامج فإنك توافق أيضًا على
+        <a href="terms.html">شروط الاستخدام</a>.
       </p>
 
       <h2>1. البيانات التي نجمعها</h2>
@@ -33,7 +35,7 @@
         <li><strong>تاريخ إنشاء الحساب:</strong> يُسجّل تلقائيًا بواسطة Firebase Authentication كجزء من بيانات الحساب الأساسية.</li>
       </ul>
       <p>
-        لا يجمع البرنامج <strong>أي رقم هاتف</strong> في الإصدار 1.0، ولا يجمع أي بيانات موقع جغرافي أو أرقام متابعين.
+        لا يجمع البرنامج <strong>أي رقم هاتف</strong>، ولا يجمع أي بيانات موقع جغرافي أو أرقام متابعين.
       </p>
 
       <h2>2. استخدام البيانات والتتبع الخارجي</h2>
@@ -53,7 +55,7 @@
       <h2>3. من يرى بياناتك</h2>
       <ul>
         <li><strong>الزوار والأعضاء:</strong> لا يمكنهم رؤية بيانات أي مستخدم آخر أو بريده الإلكتروني.</li>
-        <li><strong>قاعدة البيانات (Firestore):</strong> قائمة القنوات (الاسم والرابط والمنصة) هي بيانات عامة تُعرض بعد تسجيل الدخول وتُقرأ لفحص حالة البث المباشر. أما وثيقة صلاحية الأدمن في مجموعة <code>admins</code> فلا يقرؤها إلا صاحب الحساب نفسه.</li>
+        <li><strong>قاعدة البيانات (Firestore):</strong> قائمة القنوات (الاسم والرابط والمنصة) هي بيانات عامة تظهر في صفحة الهبوط للزوار وبعد تسجيل الدخول، وتُقرأ أيضًا لفحص حالة البث المباشر. أما وثيقة صلاحية الأدمن في مجموعة <code>admins</code> فلا يقرؤها إلا صاحب الحساب نفسه.</li>
         <li><strong>مزود الخدمة:</strong> تُدار المصادقة وقاعدة البيانات على خدمات Google Firebase وفقًا لشروط وسياسة خصوصية Google.</li>
       </ul>
 
@@ -89,7 +91,10 @@
   <footer class="site-footer">
     <div class="container-wide footer-inner">
       <span>© 2026 Yousef Live Hub</span>
-      <a href="privacy.html">سياسة الخصوصية</a>
+      <div class="footer-links">
+        <a href="privacy.html">سياسة الخصوصية</a>
+        <a href="terms.html">شروط الاستخدام</a>
+      </div>
     </div>
   </footer>
 </body>

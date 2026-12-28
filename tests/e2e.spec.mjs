@@ -841,6 +841,26 @@ test('privacy policy page is reachable from the login screen', async ({ page }) 
   await expect(page.locator('#login-form')).toBeVisible();
 });
 
+test('terms of use page is reachable from the footer and respects the saved theme', async ({ page }) => {
+  await setupApp(page);
+  await page.goto('/');
+  await expect(page.locator('#auth-screen')).toBeVisible();
+
+  await page.locator('#auth-screen .theme-toggle').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+  await page.locator('.site-footer a[href="terms.html"]').click();
+  await expect(page).toHaveURL(/\/terms\.html$/);
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(page.locator('main h1')).toHaveText('شروط الاستخدام');
+  await expect(page.locator('main')).toContainText('وصف الخدمة');
+  await expect(page.locator('.site-footer a[href="privacy.html"]')).toBeVisible();
+
+  await page.locator('.back-link').first().click();
+  await expect(page.locator('#auth-screen')).toBeVisible();
+});
+
 test('landing shows a public live preview and CTA buttons open the right forms', async ({ page }) => {
   await setupApp(page, {
     seed: { users: [USER], channels: [YT_CHANNEL, MANUAL_TIKTOK] },

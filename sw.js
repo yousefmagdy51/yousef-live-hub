@@ -3,7 +3,7 @@
 // requests (those are cross-origin and bypass the worker entirely).
 // Bump CACHE_VERSION when releasing a new app shell.
 
-const CACHE_VERSION = 'v2.0.0';
+const CACHE_VERSION = 'v2.1.0';
 const CACHE_PREFIX = 'ylh-static-';
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
 
@@ -14,8 +14,10 @@ const APP_SHELL = [
   './style.css',
   './app.js',
   './config.js',
+  './theme-init.js',
   './manifest.json',
   './privacy.html',
+  './terms.html',
   './scripts/lib/validate.mjs',
   './scripts/lib/merge.mjs',
   './icons/icon-192.png',

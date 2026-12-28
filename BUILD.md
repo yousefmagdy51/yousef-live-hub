@@ -2,7 +2,9 @@
 
 خطوات تشغيل ونشر **Yousef Live Hub** بتكلفة صفر جنيه على الخطط المجانية.
 
-## الحالة الحالية (الإصدار 2.0 — منشور ويعمل)
+## الحالة الحالية (الإصدار 2.1 — منشور ويعمل)
+
+> **جديد في 2.1:** هوية بصرية كاملة (أيقونات Adaptive لـ Android، أيقونة App Store، شاشات بداية للوضع الداكن) مولّدة بسكربت `npm run assets:generate`، صفحة **شروط الاستخدام** (`terms.html`) مربوطة من التطبيق وسياسة الخصوصية، تحديث نصوص الخصوصية لتطابق الوضع الحالي، دعم PWA أقوى (لقطات شاشة في المانيفست + وسوم iOS)، وحزمة متاجر جاهزة في `store/` (نصوص Play/App Store، صور، ولقطات شاشة) مع رفع الإصدار إلى `2.1.0` في كل الأغلفة.
 
 > **جديد في 2.0:** صفحة هبوط عامة مع معاينة القنوات، وضع فاتح/داكن، تنبيهات لايف، أوفلاين كامل عبر Firestore Persistent Cache، إحصائيات مجهولة في لوحة الأدمن (تحتاج نشر `firestore.rules` المحدّث)، وأغلفة أصلية Android/iOS (Capacitor) وWindows (Tauri).
 
@@ -70,13 +72,14 @@
    - إعدادات الويب الخاصة بـ Firebase علنية بطبيعتها؛ الأمان يعتمد على `firestore.rules`.
    - **لا تضع أبدًا** مفاتيح YouTube أو Twitch داخل `config.js` أو أي ملف في المستودع.
 
-## 4. بيانات الخصوصية
+## 4. بيانات الخصوصية والشروط
 
-[privacy.html](privacy.html) مضبوطة حاليًا على:
-- اسم المسؤول: **يوسف**
-- وسيلة التواصل: **سيرفر الديسكورد الرسمي** `https://discord.gg/Z9b7CXcEC7` (بدل نشر بريد شخصي).
+- [privacy.html](privacy.html) — سياسة الخصوصية (مضبوطة على اسم المسؤول **يوسف** ووسيلة التواصل **سيرفر الديسكورد الرسمي** `https://discord.gg/Z9b7CXcEC7`).
+- [terms.html](terms.html) — شروط الاستخدام (آخر تحديث 2026-12-28، الإصدار 2.1)، ومربوطة من التطبيق ومن صفحة الخصوصية.
 
-ده مقصود لحماية البريد الشخصي لصاحب المشروع من الظهور العلني. لو حبيت تضيف بريدًا مخصصًا للدعم مستقبلًا (Gmail منفصل مثلًا)، استبدل به أو أضفه بجانب رابط الديسكورد في `privacy.html`.
+ده مقصود لحماية البريد الشخصي لصاحب المشروع من الظهور العلني. لو حبيت تضيف بريدًا مخصصًا للدعم مستقبلًا (Gmail منفصل مثلًا)، استبدل به أو أضفه بجانب رابط الديسكورد في `privacy.html` و`terms.html`.
+
+> ملاحظة: صفحة الشروط نص عام مبدئي وليست استشارة قانونية؛ يُنصح بمراجعتها مع مختص قبل التوزيع التجاري الواسع.
 
 ## 5. الرفع والنشر على GitHub Pages (تم)
 
@@ -139,6 +142,8 @@ npm run test:e2e
 
 ```bash
 npm ci
+npm run assets:generate  # اختياري: توليد الأيقونات وSplash من scripts/generate-assets.mjs
+npm run store:screenshots # اختياري: تحديث لقطات شاشة المتاجر من الموقع المنشور
 npm run build:native     # ينسخ ملفات الويب إلى dist-native/
 npm run cap:sync         # يحدّث مشروعي android/ و ios/
 npm run cap:android      # يفتح Android Studio لبناء APK/AAB
@@ -149,12 +154,43 @@ npm run tauri:build      # يبني تطبيق Windows (EXE/MSI) في src-tauri/
 ### ملاحظات مهمة للأغلفة الأصلية
 
 - **live.json:** التطبيق الأصلي يقرأ `live.json` المنشور من GitHub Pages عبر HTTPS (`https://yousefmagdy51.github.io/yousef-live-hub/live.json`).
-- **Firebase Auth على الموبايل:** سجّل الدخول بالإيميل/الباسورد يشتغل مباشرة. دخول Google داخل WebView على iOS/Android قد يحتاج إضافة Capacitor plugin مثل `@capacitor-firebase/authentication` أو `@capacitor/browser` لتفادي حظر النوافذ المنبثقة.
+- **Firebase Auth على الموبايل:** سجّل الدخول بالإيميل/الباسورد يشتغل مباشرة. دخول Google داخل WebView على iOS/Android قد يحتاج إضافة Capacitor plugin مثل `@capacitor-firebase/authentication` أو `@capacitor/browser` لتفادي حظر النوافذ المنبثقة (يحتاج أيضًا `google-services.json` و`GoogleService-Info.plist`).
 - **نطاقات Firebase Authorized domains:** أضف `localhost` لو مش موجود (لـ Capacitor Android) وإن لزم أضف النطاق المخصص.
-- **تحديث الأصول:** بعد أي تعديل في ملفات الويب شغّل `npm run cap:sync` قبل بناء Android/iOS، و`npm run tauri:build` لسطح المكتب.
+- **تحديث الأصول:** بعد أي تعديل في ملفات الويب شغّل `npm run cap:sync` قبل بناء Android/iOS، و`npm run tauri:build` لسطح المكتب. بعد أي تعديل في الهوية البصرية شغّل `npm run assets:generate` (يولّد أيضًا `assets/` و`store/` ويحدّث أيقونات Android/iOS وشاشات البداية).
+- **إصدارات التطبيقات:** الإصدار الحالي `2.1.0` في `package.json` و`src-tauri/tauri.conf.json` و`src-tauri/Cargo.toml` (و`Cargo.lock` بعد البناء) و`android/app/build.gradle` (`versionName "2.1.0"` / `versionCode 2`) و`ios/App/App.xcodeproj/project.pbxproj` (`MARKETING_VERSION = 2.1.0` / `CURRENT_PROJECT_VERSION = 2`). ارفع `CACHE_VERSION` في `sw.js` مع كل إصدار ويب جديد.
+- **التوقيع:** مثبّتات Windows الحالية غير موقّعة (تحذير SmartScreen متوقع). Android يحتاج keystore خاص بك، وiOS يحتاج فريق Apple Developer.
 
 ## 11. تثبيت PWA على الأجهزة
 
 - **Android (Chrome):** افتح الرابط → القائمة ⋮ → Install app / إضافة إلى الشاشة الرئيسية.
 - **Windows/Mac (Chrome/Edge):** افتح الرابط → أيقونة التثبيت في شريط العناوين، أو القائمة → Install app.
-- **iPhone/iPad (Safari):** افتح الرابط → Share → Add to Home Screen.
+- **iPhone/iPad (Safari):** افتح الرابط → Share → Add to Home Screen. التطبيق يدعم `apple-touch-icon` و`apple-mobile-web-app-*` لعرض شاشة كاملة باسم «يوسف لايف هب».
+
+> ملاحظة: تنبيهات اللايف تعمل والتطبيق مفتوح فقط (Notification API + Service Worker محليًا). الإشعارات والتطبيق مغلق تحتاج FCM/APNs + Cloud Function، وهي غير منفذة حاليًا.
+
+## 12. جاهزية التوزيع والإصدار 2.1
+
+### تم محليًا
+
+- أيقونات Android (legacy + adaptive + round) وشاشات بداية بجميع الكثافات من الهوية البصرية.
+- أيقونة iOS 1024×1024 وشاشات بداية 2732×2732 للوضع الداكن.
+- أيقونات Tauri لسطح المكتب (من `src-tauri/icons/`).
+- صور متاجر: أيقونة 512، أيقونة 1024، Feature Graphic 1024×500، ولقطات شاشة عربية (داكن/فاتح) للهاتف والتابلت وسطح المكتب في `store/screenshots/` (مضافة في `manifest.json`).
+- صفحة شروط الاستخدام + تحديث سياسة الخصوصية + ربطهما في التطبيق.
+- نصوص النشر واستبيانات Data Safety / App Privacy في [store/STORE_LISTING.md](store/STORE_LISTING.md).
+- اختبارات الوحدة وPlaywright (بما فيها صفحة الشروط والوضع الفاتح/الداكن) ناجحة، وبناء Tauri 2.1.0 ينتج MSI + NSIS.
+
+### متبقٍ (يتطلب حساب أو جهازًا من عندك)
+
+| الخطوة | المطلوب |
+| --- | --- |
+| Android APK/AAB | Android Studio + JDK 21 (لا يوجدان على جهاز البناء الحالي)، إنشاء keystore للتوقيع (احفظه ولا ترفعه للمستودع)، ثم رفع AAB على Google Play Console (رسوم 25$ لمرة واحدة). |
+| iOS IPA | جهاز macOS + Xcode 16+ وحساب Apple Developer Program (99$/سنة)، ثم Archive → App Store Connect. |
+| توقيع Windows | شهادة Code Signing EV/OV لإزالة تحذير SmartScreen (المثبتات الحالية تعمل لكن غير موقّعة). |
+| Microsoft Store (اختياري) | حساب Partner Center ورفع MSI/EXE أو حزمة MSIX. |
+| فحص تلقائي للايف | إضافة أسرار `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET` (و`KICK` لو مستخدم) و`YOUTUBE_API_KEY` مع تفعيل `YOUTUBE_AUTO_CHECK_ENABLED` في `live.yml`؛ حاليًا التشغيل اليدوي متاح. |
+| إشعارات والتطبيق مغلق | FCM/APNs + Cloud Function تراقب حالة اللايف (غير منفذ). |
+| Google Sign-In داخل WebView | `@capacitor-firebase/authentication` + `google-services.json` و`GoogleService-Info.plist`؛ الإيميل/الباسورد يعمل بدونها. |
+| بريد دعم عام | اختياري: إضافة بريد دعم بجانب رابط الديسكورد في صفحات المتاجر. |
+
+تفاصيل خطوات التوقيع والنشر لكل متجر موجودة في [store/STORE_LISTING.md](store/STORE_LISTING.md).

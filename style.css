@@ -146,6 +146,14 @@ button {
   outline-offset: 2px;
 }
 
+/* Screen headings receive programmatic focus for screen readers on route
+   changes (tabindex="-1"); they are not interactive, so no focus ring. */
+h1[tabindex='-1']:focus,
+h2[tabindex='-1']:focus,
+h3[tabindex='-1']:focus {
+  outline: none;
+}
+
 ::selection {
   background: rgba(34, 211, 238, 0.3);
 }
@@ -1239,6 +1247,13 @@ button {
   color: var(--brand);
 }
 
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 1.1rem;
+}
+
 .toast {
   position: fixed;
   inset-inline: 0;
@@ -1422,6 +1437,12 @@ button {
 }
 
 @media (max-width: 520px) {
+  /* The hero title repeats the brand name right below, so the topbar keeps
+     only the logo mark on small screens to leave room for the actions. */
+  .landing-topbar .brand-text {
+    display: none;
+  }
+
   .topbar-inner {
     align-items: flex-start;
   }
