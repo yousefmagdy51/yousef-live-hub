@@ -462,6 +462,48 @@ test('admin button and admin panel are restricted to verified admins', async ({ 
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('');
 });
 
+test('home bottom nav scrolls between home and account and hides stats for non-admins', async ({ page }) => {
+  await setupApp(page, {
+    seed: { users: [USER], channels: [YT_CHANNEL, TWITCH_CHANNEL] },
+  });
+  await page.goto('/');
+  await loginAs(page, USER);
+
+  // Regular users never get the stats (admin) tab.
+  await expect(page.locator('#bottom-nav-stats')).toBeHidden();
+  await expect(page.locator('#bottom-nav-home')).toHaveClass(/is-active/);
+  await expect(page.locator('#bottom-nav-home')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('#bottom-nav-account')).not.toHaveAttribute('aria-current', 'page');
+
+  // "حسابي" scrolls to the account zone and marks itself active.
+  await page.locator('#bottom-nav-account').click();
+  await expect(page.locator('#bottom-nav-account')).toHaveClass(/is-active/);
+  await expect(page.locator('#bottom-nav-home')).not.toHaveClass(/is-active/);
+  await expect(page.locator('#account-zone')).toBeInViewport();
+
+  // "الرئيسية" returns to the top and restores the active state.
+  await page.locator('#bottom-nav-home').click();
+  await expect(page.locator('#bottom-nav-home')).toHaveClass(/is-active/);
+  await expect(page.locator('#bottom-nav-home')).toHaveAttribute('aria-current', 'page');
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+test('admin bottom nav stats tab opens the admin panel and resets to home on return', async ({ page }) => {
+  await setupApp(page, { seed: { users: [ADMIN], channels: [YT_CHANNEL] } });
+  await page.goto('/');
+  await loginAs(page, ADMIN);
+
+  await expect(page.locator('#bottom-nav-stats')).toBeVisible();
+  await page.locator('#bottom-nav-stats').click();
+  await expect(page.locator('#admin-screen')).toBeVisible();
+  await expect(page.locator('#home-screen')).toBeHidden();
+
+  await page.locator('#admin-back-btn').click();
+  await expect(page.locator('#home-screen')).toBeVisible();
+  await expect(page.locator('#bottom-nav-home')).toHaveClass(/is-active/);
+  await expect(page.locator('#bottom-nav-account')).not.toHaveClass(/is-active/);
+});
+
 test('admin form rejects invalid channels and saves valid ones', async ({ page }) => {
   await setupApp(page, { seed: { users: [ADMIN], channels: [] } });
   await page.goto('/');

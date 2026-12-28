@@ -80,6 +80,10 @@ const els = {
   channelsEmpty: $('channels-empty'),
   channelsList: $('channels-list'),
   deleteAccountBtn: $('delete-account-btn'),
+  accountZone: $('account-zone'),
+  bottomNavHome: $('bottom-nav-home'),
+  bottomNavAccount: $('bottom-nav-account'),
+  bottomNavStats: $('bottom-nav-stats'),
 
   // Admin screen
   adminScreen: $('admin-screen'),
@@ -701,6 +705,9 @@ function showScreen(name) {
   els.authScreen.hidden = name !== 'auth';
   els.homeScreen.hidden = name !== 'home';
   els.adminScreen.hidden = name !== 'admin';
+  // Reserve space for the floating bottom nav (footer + toast offsets).
+  document.body.classList.toggle('has-home-nav', name === 'home');
+  if (name === 'home') setActiveBottomNav('home');
 
   if (currentScreen !== name) {
     currentScreen = name;
@@ -763,6 +770,7 @@ async function route(epoch) {
 
   updateHomeHeader();
   renderChannelLists();
+  setActiveBottomNav('home');
   showScreen('home');
 }
 
@@ -770,7 +778,25 @@ function updateHomeHeader() {
   const user = state.user;
   els.homeUserEmail.textContent = user ? user.email || '' : '';
   els.verifyNotice.hidden = !(user && !user.emailVerified);
-  els.adminOpenBtn.hidden = !(user && state.isAdmin);
+  const isAdmin = Boolean(user && state.isAdmin);
+  els.adminOpenBtn.hidden = !isAdmin;
+  if (els.bottomNavStats) els.bottomNavStats.hidden = !isAdmin;
+}
+
+function setActiveBottomNav(name) {
+  [els.bottomNavHome, els.bottomNavAccount].forEach((button) => {
+    if (!button) return;
+    const active = button.dataset.nav === name;
+    button.classList.toggle('is-active', active);
+    if (active) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  });
+}
+
+function prefersReducedMotion() {
+  return Boolean(
+    window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1036,18 +1062,54 @@ function teardownUserData() {
 // Rendering: home
 // ---------------------------------------------------------------------------
 
+// Platform artwork for channel cards (static, trusted SVG markup only).
+const PLATFORM_ICONS = Object.freeze({
+  youtube:
+    '<svg viewBox="0 0 24 24" focusable="false" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="4" fill="#ffffff"/><path d="M10 9.2v5.6l5-2.8z" fill="#ff1f3d"/></svg>',
+  twitch:
+    '<svg viewBox="0 0 24 24" focusable="false" aria-hidden="true"><path fill="#ffffff" d="M5 3h14v11l-3.4 3.4h-3.1L10.3 20H8v-2.6H5V3zm2 2v10.4h3V18l2.4-2.4H16l1-1V5H7zm5 2.4h1.8v5H12v-5zm4 0h1.8v5H16v-5z"/></svg>',
+  kick:
+    '<svg viewBox="0 0 24 24" focusable="false" aria-hidden="true"><path fill="#06130a" d="M6 4h4.3v6.1L16.8 4H22l-7.8 7.8L22 20h-5.2l-6.5-6.4V20H6V4z"/></svg>',
+  tiktok:
+    '<svg viewBox="0 0 24 24" focusable="false" aria-hidden="true"><path fill="#ffffff" d="M16.6 3c.45 2.1 1.8 3.5 3.9 3.9v3.2c-1.5.05-2.8-.4-3.9-1.25v6.1c0 3.9-2.65 6.35-6.2 6.35-3.35 0-5.8-2.2-5.8-5.3 0-3.2 2.6-5.5 6.1-5.25v3.25c-1.75-.35-3 .55-3 2.05 0 1.35 1.05 2.3 2.45 2.3 1.65 0 2.8-1.15 2.8-3.3V3h3.65z"/></svg>',
+  facebook:
+    '<svg viewBox="0 0 24 24" focusable="false" aria-hidden="true"><path fill="#ffffff" d="M13.5 21v-7h2.5l.4-3h-2.9V9.1c0-.9.3-1.5 1.6-1.5H16.5V5c-.3 0-1.3-.1-2.4-.1-2.4 0-4 1.5-4 4.2V11H7.5v3h2.6v7h3.4z"/></svg>',
+  instagram:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" focusable="false" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="5"/><circle cx="12" cy="12" r="3.6"/><circle cx="17.2" cy="6.8" r="1" fill="#ffffff" stroke="none"/></svg>',
+  discord:
+    '<svg viewBox="0 0 24 24" focusable="false" aria-hidden="true"><path fill="#ffffff" d="M19.3 5.4A16.8 16.8 0 0 0 15.1 4l-.5 1a14.4 14.4 0 0 0-5.2 0L8.9 4a16.7 16.7 0 0 0-4.2 1.4C2.9 8.8 2.3 12.2 2.6 15.5a16.4 16.4 0 0 0 5 2.5l.9-1.4c-.5-.2-1-.5-1.5-.8l.4-.3a11.7 11.7 0 0 0 9.2 0l.4.3c-.5.3-1 .6-1.5.8l.9 1.4a16.3 16.3 0 0 0 5-2.5c.4-3.8-.6-7.2-2.1-10.1ZM8.6 13.9c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2Zm6.8 0c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2Z"/></svg>',
+  other:
+    '<svg viewBox="0 0 24 24" focusable="false" aria-hidden="true"><circle cx="7" cy="12" r="2" fill="#ffffff"/><circle cx="12" cy="12" r="2" fill="#ffffff"/><circle cx="17" cy="12" r="2" fill="#ffffff"/></svg>',
+});
+
+function platformIconMarkup(platform) {
+  return PLATFORM_ICONS[platform] || PLATFORM_ICONS.other;
+}
+
+// Presentation-only refinement: channels saved as "other" whose URL/name point
+// to Discord get the Discord artwork and purple accent (validation is unchanged).
+const EXTRA_VISUAL_LABELS = Object.freeze({ discord: 'Discord' });
+
+function visualPlatformFor(channel, platform) {
+  if (platform !== 'other') return platform;
+  const hint = `${channel.url || ''} ${channel.name || ''}`.toLowerCase();
+  return hint.includes('discord') ? 'discord' : platform;
+}
+
 function buildChannelCard(item) {
   const { channel, state: liveState } = item;
   const href = liveState.href;
   const platform = PLATFORMS.includes(channel.platform) ? channel.platform : 'other';
-  const platformLabel = PLATFORM_LABELS[platform] || PLATFORM_LABELS.other;
+  const visualPlatform = visualPlatformFor(channel, platform);
+  const platformLabel =
+    EXTRA_VISUAL_LABELS[visualPlatform] || PLATFORM_LABELS[platform] || PLATFORM_LABELS.other;
 
   // Only https links are rendered as anchors (section 8.3).
   const card = document.createElement(href ? 'a' : 'div');
   card.className = 'channel-card';
   if (liveState.effectiveLive) card.classList.add('is-live');
   if (!href) card.classList.add('is-static');
-  card.dataset.platform = platform;
+  card.dataset.platform = visualPlatform;
 
   if (href) {
     card.href = href;
@@ -1072,6 +1134,19 @@ function buildChannelCard(item) {
     top.appendChild(badge);
   }
 
+  const watermark = document.createElement('span');
+  watermark.className = 'card-watermark';
+  watermark.setAttribute('aria-hidden', 'true');
+  watermark.innerHTML = platformIconMarkup(visualPlatform);
+
+  const icon = document.createElement('span');
+  icon.className = 'platform-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  icon.innerHTML = platformIconMarkup(visualPlatform);
+
+  const body = document.createElement('span');
+  body.className = 'card-body';
+
   const name = document.createElement('span');
   name.className = 'channel-name';
   name.textContent = channel.name || '';
@@ -1083,8 +1158,15 @@ function buildChannelCard(item) {
   arrow.setAttribute('aria-hidden', 'true');
   arrow.textContent = '↗';
   cta.appendChild(arrow);
+  body.append(name, cta);
 
-  card.append(top, name, cta);
+  const chevron = document.createElement('span');
+  chevron.className = 'card-chevron';
+  chevron.setAttribute('aria-hidden', 'true');
+  chevron.innerHTML =
+    '<svg viewBox="0 0 24 24" width="22" height="22" focusable="false" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M14.5 6.5 9 12l5.5 5.5"/></svg>';
+
+  card.append(top, watermark, icon, body, chevron);
   return card;
 }
 
@@ -1650,6 +1732,30 @@ function bindEvents() {
   els.logoutBtn.addEventListener('click', handleLogout);
   els.retryChannelsBtn.addEventListener('click', restartChannelsSubscription);
   els.deleteAccountBtn.addEventListener('click', handleDeleteAccount);
+
+  // Floating bottom navigation
+  if (els.bottomNavHome) {
+    els.bottomNavHome.addEventListener('click', () => {
+      setActiveBottomNav('home');
+      window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
+    });
+  }
+  if (els.bottomNavAccount) {
+    els.bottomNavAccount.addEventListener('click', () => {
+      setActiveBottomNav('account');
+      if (els.accountZone && typeof els.accountZone.scrollIntoView === 'function') {
+        els.accountZone.scrollIntoView({
+          behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+          block: 'center',
+        });
+      }
+    });
+  }
+  if (els.bottomNavStats) {
+    els.bottomNavStats.addEventListener('click', () => {
+      location.hash = '#admin';
+    });
+  }
 
   // Admin screen
   els.adminBackBtn.addEventListener('click', () => {
