@@ -349,6 +349,45 @@ describe('runCheckLive', () => {
     }
   });
 
+  it('leaves live.json untouched when no channel is auto-checkable', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'ylh-skip-'));
+    const outputPath = path.join(tmpDir, 'live.json');
+    try {
+      const result = await runCheckLive({
+        env: { FIREBASE_PROJECT_ID: 'demo-proj', FIREBASE_API_KEY: 'key' },
+        outputPath,
+        now: () => new Date('2026-12-28T01:00:00.000Z'),
+        log: { info: () => {}, error: () => {} },
+        fetchImpl: async (url) => {
+          if (url.includes('firestore.googleapis.com')) {
+            return jsonResponse({
+              documents: [
+                {
+                  name: 'projects/x/databases/(default)/documents/channels/yt',
+                  fields: {
+                    name: { stringValue: 'YouTube' },
+                    platform: { stringValue: 'youtube' },
+                    url: { stringValue: 'https://www.youtube.com/@Ci9.ESPORTS' },
+                    youtubeChannelId: { stringValue: 'UC-Y8tT5eBz6z9nEldu6cU7g' },
+                    order: { integerValue: '10' },
+                    manualLive: { booleanValue: false },
+                  },
+                },
+              ],
+            });
+          }
+          throw new Error(`Unexpected URL: ${url}`);
+        },
+      });
+      assert.equal(result.ok, true);
+      assert.equal(result.attempted, 0);
+      assert.equal(result.skipped, 1);
+      await assert.rejects(() => readFile(outputPath, 'utf8'));
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it('aborts without overwriting live.json when Firestore fails', async () => {
     const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'ylh-fs-fail-'));
     const outputPath = path.join(tmpDir, 'live.json');

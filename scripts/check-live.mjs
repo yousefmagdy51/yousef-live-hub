@@ -473,6 +473,24 @@ export async function runCheckLive(options = {}) {
     return { ok: false, reason: 'all_failed', attempted };
   }
 
+  // Nothing auto-checkable (empty project, or only manual/uncheckable
+  // platforms): keep live.json untouched so the scheduled workflow does not
+  // create a commit every 5 minutes just to bump updatedAt.
+  if (attempted === 0) {
+    log.info(
+      `[check-live] no checkable channels (skipped=${channels.length}); live.json unchanged`
+    );
+    return {
+      ok: true,
+      output: null,
+      attempted: 0,
+      failed: 0,
+      skipped: channels.length,
+      live: 0,
+      unchanged: true,
+    };
+  }
+
   const output = buildLiveOutput(results, now());
   try {
     await writeFileAtomic(outputPath, `${JSON.stringify(output, null, 2)}\n`);
