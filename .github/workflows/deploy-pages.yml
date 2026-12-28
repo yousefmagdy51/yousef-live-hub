@@ -1,0 +1,53 @@
+# Deploys the static site to GitHub Pages.
+# Injects the Discord tournament webhook from the DISCORD_TOURNAMENT_WEBHOOK
+# repository secret into the deployed copy of tournament-config.js only, so the
+# webhook never lives in the public repository. Without the secret, the site is
+# still deployed with tournament registration closed.
+
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Inject tournament webhook (deployed copy only)
+        env:
+          DISCORD_TOURNAMENT_WEBHOOK: ${{ secrets.DISCORD_TOURNAMENT_WEBHOOK }}
+        run: node scripts/inject-tournament-webhook.mjs tournament-config.js
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: '.'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

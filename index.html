@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://*.gstatic.com https://apis.google.com https://accounts.google.com; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://www.gstatic.com; font-src 'self'; connect-src 'self' https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.firebaseapp.com https://*.firebaseio.com wss://*.firebaseio.com https://apis.google.com https://accounts.google.com https://yousefmagdy51.github.io; frame-src https://*.firebaseapp.com https://accounts.google.com https://apis.google.com https://www.google.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://*.gstatic.com https://apis.google.com https://accounts.google.com; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://www.gstatic.com; font-src 'self'; connect-src 'self' https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.firebaseapp.com https://*.firebaseio.com wss://*.firebaseio.com https://apis.google.com https://accounts.google.com https://discord.com https://*.discord.com https://discordapp.com https://yousefmagdy51.github.io; frame-src https://*.firebaseapp.com https://accounts.google.com https://apis.google.com https://www.google.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="description" content="يوسف لايف هب - كل قنواتك وحالة اللايف في مكان واحد">
   <meta name="theme-color" content="#070b14">
   <meta name="mobile-web-app-capable" content="yes">
@@ -224,6 +224,22 @@
         <div id="live-list" class="channel-grid"></div>
       </section>
 
+      <section id="tournament-card" class="home-section tournament-card" aria-labelledby="tournament-card-title">
+        <div class="tournament-card-body">
+          <span class="tournament-card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M7 4h10v2h3v3c0 2.2-1.5 4-3.6 4.5A5.3 5.3 0 0 1 13 16.8V19h3v2H8v-2h3v-2.2a5.3 5.3 0 0 1-3.4-3.3C5.5 13 4 11.2 4 9V6h3V4Zm0 4H6v1c0 1.2.7 2.1 1.8 2.4A7.6 7.6 0 0 1 7 9V8Zm10 0v1c0 .9-.2 1.7-.8 2.4C17.3 11.1 18 10.2 18 9V8h-1Z"/></svg>
+          </span>
+          <div class="tournament-card-text">
+            <h2 id="tournament-card-title" class="section-title">تسجيل البطولات</h2>
+            <p>انضم لسيرفر <strong>JOE</strong> على ديسكورد، وبعدها سجّل اسمك والـ ID ورقم الواتساب وهتوصل بياناتك تلقائيًا لروم «بطولات».</p>
+          </div>
+        </div>
+        <div class="tournament-card-actions">
+          <button id="tournament-open-btn" class="btn btn-primary" type="button">سجّل في البطولة</button>
+          <a id="tournament-card-discord-link" class="btn btn-secondary" href="https://discord.gg/KwyqKfuC6M" target="_blank" rel="noopener noreferrer">انضم لديسكورد</a>
+        </div>
+      </section>
+
       <section class="home-section channels-section" aria-labelledby="channels-heading">
         <div class="section-head">
           <h2 id="channels-heading" class="section-title">كل القنوات</h2>
@@ -260,6 +276,89 @@
         <span>إحصائيات</span>
       </button>
     </nav>
+  </section>
+
+  <!-- ===================== Tournament registration screen ===================== -->
+  <section id="tournament-screen" class="screen tournament-screen" aria-labelledby="tournament-title" hidden>
+    <header class="topbar">
+      <div class="topbar-inner container">
+        <div class="brand">
+          <span class="brand-mark brand-mark-sm" aria-hidden="true">
+            <svg viewBox="0 0 32 32" focusable="false" aria-hidden="true">
+              <path d="M11 8.5v15l12.5-7.5z" fill="currentColor"/>
+              <circle cx="25" cy="7.5" r="2.9" fill="#ff6b81" stroke="#ffffff" stroke-width="1.3"/>
+            </svg>
+          </span>
+          <h1 id="tournament-title" class="brand-name">تسجيل البطولات</h1>
+        </div>
+        <nav class="topbar-actions" aria-label="أزرار صفحة البطولة">
+          <button class="icon-btn theme-toggle" type="button" aria-label="تبديل الوضع الفاتح والداكن" title="تبديل المظهر">
+            <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="currentColor"/><path fill="currentColor" d="M11 1.8h2v3.2h-2zM11 19h2v3.2h-2zM1.8 11h3.2v2H1.8zM19 11h3.2v2H19zM4.6 3.2l2.3 2.3-1.4 1.4-2.3-2.3zM16.9 15.5l2.3 2.3-1.4 1.4-2.3-2.3zM18.9 4.6l1.4 1.4-2.3 2.3-1.4-1.4zM5.5 16.9l1.4 1.4-2.3 2.3-1.4-1.4z"/></svg>
+          </button>
+          <button id="tournament-back-btn" class="btn btn-ghost btn-sm" type="button">الرجوع للرئيسية</button>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container tournament-main">
+      <section class="tournament-hero">
+        <span class="tournament-pill"><span class="live-dot" aria-hidden="true"></span> بطولة JOE</span>
+        <h2 class="tournament-heading">سجّل بياناتك للمشاركة في البطولة</h2>
+        <p class="tournament-lead">خطوتين بس: انضم لسيرفر <strong>JOE</strong> على ديسكورد، وبعدين ابعت بياناتك من الفورم وهتوصل فورًا لإدارة البطولة في روم «بطولات».</p>
+
+        <ol class="tournament-steps">
+          <li class="tournament-step">
+            <span class="tournament-step-num" aria-hidden="true">1</span>
+            <div class="tournament-step-body">
+              <h3>انضم لسيرفر ديسكورد</h3>
+              <p>لو لسه مش في السيرفر، ادخل من الرابط ده الأول عشان تتابع البطولة وتعرف مواعيدها.</p>
+              <a id="tournament-discord-link" class="btn btn-discord" href="https://discord.gg/KwyqKfuC6M" target="_blank" rel="noopener noreferrer">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M19.3 5.4A16.8 16.8 0 0 0 15.1 4l-.5 1a14.4 14.4 0 0 0-5.2 0L8.9 4a16.7 16.7 0 0 0-4.2 1.4C2.9 8.8 2.3 12.2 2.6 15.5a16.4 16.4 0 0 0 5 2.5l.9-1.4c-.5-.2-1-.5-1.5-.8l.4-.3a11.7 11.7 0 0 0 9.2 0l.4.3c-.5.3-1 .6-1.5.8l.9 1.4a16.3 16.3 0 0 0 5-2.5c.4-3.8-.6-7.2-2.1-10.1ZM8.6 13.9c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2Zm6.8 0c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2Z"/></svg>
+                انضم لسيرفر JOE على ديسكورد
+              </a>
+            </div>
+          </li>
+          <li class="tournament-step">
+            <span class="tournament-step-num" aria-hidden="true">2</span>
+            <div class="tournament-step-body">
+              <h3>سجّل بياناتك</h3>
+              <p>اكتب بياناتك بدقة؛ هي اللي هتستخدم في تنظيم البطولة والتواصل معاك.</p>
+
+              <div id="tournament-success" class="tournament-success" role="status" hidden>
+                <span class="tournament-success-icon" aria-hidden="true">✓</span>
+                <div>
+                  <h4>تم إرسال تسجيلك</h4>
+                  <p id="tournament-success-text">بياناتك وصلت لإدارة البطولة في روم «بطولات» على ديسكورد.</p>
+                </div>
+              </div>
+
+              <form id="tournament-form" class="tournament-form" novalidate>
+                <div class="field">
+                  <label for="tournament-player-name">اسم اللاعب في البطولة</label>
+                  <input id="tournament-player-name" name="playerName" type="text" maxlength="60" autocomplete="name" placeholder="مثال: يوسف" required aria-describedby="err-tournament-player-name">
+                  <p class="field-error" id="err-tournament-player-name" data-error-for="playerName" hidden></p>
+                </div>
+                <div class="field">
+                  <label for="tournament-game-id">الـ ID في اللعبة</label>
+                  <input id="tournament-game-id" name="gameId" type="text" dir="ltr" maxlength="40" autocomplete="off" placeholder="1234567890" required aria-describedby="err-tournament-game-id">
+                  <p class="field-error" id="err-tournament-game-id" data-error-for="gameId" hidden></p>
+                </div>
+                <div class="field">
+                  <label for="tournament-whatsapp">رقم الواتساب</label>
+                  <input id="tournament-whatsapp" name="whatsapp" type="tel" inputmode="tel" dir="ltr" maxlength="20" autocomplete="tel" placeholder="+20 101 234 5678" required aria-describedby="err-tournament-whatsapp">
+                  <p class="field-error" id="err-tournament-whatsapp" data-error-for="whatsapp" hidden></p>
+                </div>
+                <p class="field-hint tournament-privacy">هيتبعت مع التسجيل إيميل حسابك في التطبيق (<span id="tournament-account-email" dir="ltr"></span>) عشان الإدارة تتأكد من هويتك.</p>
+                <div id="tournament-closed" class="notice notice-warn" role="status" hidden>التسجيل في البطولة مقفول مؤقتًا. جرّب تاني بعد شوية أو سجّل في روم «بطولات» على ديسكورد.</div>
+                <p id="tournament-message" class="form-message" role="alert" hidden></p>
+                <button id="tournament-submit" class="btn btn-primary btn-block" type="submit">إرسال التسجيل</button>
+              </form>
+            </div>
+          </li>
+        </ol>
+      </section>
+    </main>
   </section>
 
   <!-- ===================== Admin screen ===================== -->

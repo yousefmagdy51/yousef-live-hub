@@ -14,6 +14,12 @@ import {
 } from './scripts/lib/validate.mjs';
 import { mergeChannels, isLiveDataFresh } from './scripts/lib/merge.mjs';
 import { DEFAULT_CHANNELS } from './default-channels.mjs';
+import { tournamentConfig } from './tournament-config.js';
+import {
+  isDiscordWebhookUrl,
+  validateRegistration,
+  buildRegistrationPayload,
+} from './scripts/lib/tournament.mjs';
 
 // ---------------------------------------------------------------------------
 // DOM references
@@ -85,6 +91,23 @@ const els = {
   bottomNavHome: $('bottom-nav-home'),
   bottomNavAccount: $('bottom-nav-account'),
   bottomNavStats: $('bottom-nav-stats'),
+  tournamentOpenBtn: $('tournament-open-btn'),
+  tournamentCardDiscordLink: $('tournament-card-discord-link'),
+
+  // Tournament registration screen
+  tournamentScreen: $('tournament-screen'),
+  tournamentBackBtn: $('tournament-back-btn'),
+  tournamentDiscordLink: $('tournament-discord-link'),
+  tournamentForm: $('tournament-form'),
+  tournamentPlayerName: $('tournament-player-name'),
+  tournamentGameId: $('tournament-game-id'),
+  tournamentWhatsapp: $('tournament-whatsapp'),
+  tournamentAccountEmail: $('tournament-account-email'),
+  tournamentClosed: $('tournament-closed'),
+  tournamentMessage: $('tournament-message'),
+  tournamentSubmit: $('tournament-submit'),
+  tournamentSuccess: $('tournament-success'),
+  tournamentSuccessText: $('tournament-success-text'),
 
   // Admin screen
   adminScreen: $('admin-screen'),
@@ -176,6 +199,7 @@ const state = {
   liveLoading: false,
   editingId: null,
   formBusy: false,
+  tournamentBusy: false,
   authMode: 'login',
   theme: 'dark',
   notifyEnabled: false,
@@ -708,6 +732,7 @@ function showScreen(name) {
   els.authScreen.hidden = name !== 'auth';
   els.homeScreen.hidden = name !== 'home';
   els.adminScreen.hidden = name !== 'admin';
+  els.tournamentScreen.hidden = name !== 'tournament';
   // Reserve space for the floating bottom nav (footer + toast offsets).
   document.body.classList.toggle('has-home-nav', name === 'home');
   if (name === 'home') setActiveBottomNav('home');
@@ -726,7 +751,7 @@ function showScreen(name) {
   }
 }
 
-function clearAdminHash() {
+function clearRouteHash() {
   if (location.hash) {
     history.replaceState(null, '', `${location.pathname}${location.search}`);
   }
@@ -750,7 +775,7 @@ async function route(epoch) {
 
     if (!state.isAdmin) {
       showToast('مش مسموح لك بالدخول للوحة التحكم', 'error');
-      clearAdminHash();
+      clearRouteHash();
       updateHomeHeader();
       renderChannelLists();
       showScreen('home');
@@ -758,7 +783,7 @@ async function route(epoch) {
     }
     if (!state.user.emailVerified) {
       showToast('لازم تأكد إيميلك الأول', 'error');
-      clearAdminHash();
+      clearRouteHash();
       updateHomeHeader();
       renderChannelLists();
       showScreen('home');
@@ -768,6 +793,13 @@ async function route(epoch) {
     showScreen('admin');
     renderAdminChannels();
     loadAdminStats();
+    return;
+  }
+
+  if (location.hash === '#tournament') {
+    updateHomeHeader();
+    showScreen('tournament');
+    prepareTournamentScreen();
     return;
   }
 
@@ -1319,6 +1351,138 @@ function renderPublicLists(merged, now) {
 }
 
 // ---------------------------------------------------------------------------
+// Tournament registration
+// ---------------------------------------------------------------------------
+
+function isTournamentOpen() {
+  return Boolean(tournamentConfig && isDiscordWebhookUrl(tournamentConfig.webhookUrl));
+}
+
+function syncTournamentLinks() {
+  const invite = tournamentConfig && tournamentConfig.discordInviteUrl;
+  if (!isSafeHttpsUrl(invite)) return;
+  if (els.tournamentDiscordLink) els.tournamentDiscordLink.href = invite.trim();
+  if (els.tournamentCardDiscordLink) els.tournamentCardDiscordLink.href = invite.trim();
+}
+
+function updateTournamentAvailability() {
+  if (!els.tournamentForm) return;
+  const open = isTournamentOpen();
+  els.tournamentClosed.hidden = open;
+  els.tournamentSubmit.disabled = !open || state.tournamentBusy;
+}
+
+function prepareTournamentScreen() {
+  syncTournamentLinks();
+  els.tournamentAccountEmail.textContent = state.user ? state.user.email || '' : '';
+  updateTournamentAvailability();
+}
+
+function clearTournamentFormErrors() {
+  for (const errEl of els.tournamentForm.querySelectorAll('[data-error-for]')) {
+    errEl.textContent = '';
+    errEl.hidden = true;
+  }
+  for (const field of els.tournamentForm.querySelectorAll('[aria-invalid="true"]')) {
+    field.removeAttribute('aria-invalid');
+  }
+}
+
+function clearTournamentFieldError(fieldName) {
+  const errEl = els.tournamentForm.querySelector(`[data-error-for="${CSS.escape(fieldName)}"]`);
+  if (errEl) {
+    errEl.textContent = '';
+    errEl.hidden = true;
+  }
+  const field = els.tournamentForm.elements.namedItem(fieldName);
+  if (field && typeof field.removeAttribute === 'function') {
+    field.removeAttribute('aria-invalid');
+  }
+}
+
+function showTournamentFormErrors(errors) {
+  clearTournamentFormErrors();
+  let firstInvalid = null;
+  for (const [fieldName, message] of Object.entries(errors)) {
+    const errEl = els.tournamentForm.querySelector(
+      `[data-error-for="${CSS.escape(fieldName)}"]`
+    );
+    if (errEl) {
+      errEl.textContent = message;
+      errEl.hidden = false;
+    }
+    const field = els.tournamentForm.elements.namedItem(fieldName);
+    if (field && typeof field.setAttribute === 'function') {
+      field.setAttribute('aria-invalid', 'true');
+      if (!firstInvalid) firstInvalid = field;
+    }
+  }
+  if (firstInvalid) firstInvalid.focus();
+}
+
+function resetTournamentForm() {
+  if (!els.tournamentForm) return;
+  els.tournamentForm.reset();
+  clearTournamentFormErrors();
+  hideFormMessage(els.tournamentMessage);
+  els.tournamentSuccess.hidden = true;
+}
+
+async function handleTournamentSubmit(event) {
+  event.preventDefault();
+  if (state.tournamentBusy) return;
+  hideFormMessage(els.tournamentMessage);
+  els.tournamentSuccess.hidden = true;
+  if (!state.user) return;
+
+  if (!isTournamentOpen()) {
+    updateTournamentAvailability();
+    return;
+  }
+
+  const result = validateRegistration({
+    playerName: els.tournamentPlayerName.value,
+    gameId: els.tournamentGameId.value,
+    whatsapp: els.tournamentWhatsapp.value,
+  });
+  if (!result.valid) {
+    showTournamentFormErrors(result.errors);
+    return;
+  }
+
+  state.tournamentBusy = true;
+  setBusy(els.tournamentSubmit, true);
+  try {
+    const payload = buildRegistrationPayload(result.value, { email: state.user.email || '' });
+    const response = await fetch(tournamentConfig.webhookUrl.trim(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) {
+      const error = new Error('tournament_send_failed');
+      error.code = response.status === 429 ? 'tournament/rate-limited' : 'tournament/send-failed';
+      throw error;
+    }
+    els.tournamentForm.reset();
+    clearTournamentFormErrors();
+    els.tournamentSuccessText.textContent = `تم إرسال تسجيل "${result.value.playerName}" لإدارة البطولة في روم «بطولات» على ديسكورد.`;
+    els.tournamentSuccess.hidden = false;
+  } catch (error) {
+    const code = error && error.code;
+    const message =
+      code === 'tournament/rate-limited'
+        ? 'التسجيلات اتبعتت بسرعة، استنى شوية وجرب تاني.'
+        : 'مش قادر أبعت التسجيل لديسكورد دلوقتي. اتأكد من النت وجرب تاني.';
+    showFormMessage(els.tournamentMessage, message, 'error');
+  } finally {
+    state.tournamentBusy = false;
+    setBusy(els.tournamentSubmit, false);
+    updateTournamentAvailability();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Rendering: admin
 // ---------------------------------------------------------------------------
 
@@ -1618,10 +1782,14 @@ async function onAuthUser(user) {
     state.liveAvailable = true;
     state.editingId = null;
     state.formBusy = false;
+    state.tournamentBusy = false;
     setBusy(els.channelSubmit, false);
 
     resetChannelForm();
-    clearAdminHash();
+    resetTournamentForm();
+    // Guests keep #tournament so they land on the registration page after
+    // login; #admin is still stripped for signed-out visitors.
+    if (location.hash === '#admin') clearRouteHash();
     els.loginForm.reset();
     els.registerForm.reset();
     els.forgotForm.reset();
@@ -1676,7 +1844,9 @@ async function onAuthUser(user) {
     state.liveData = null;
     state.liveAvailable = true;
     notifiedLiveIds = null;
+    state.tournamentBusy = false;
     resetChannelForm();
+    resetTournamentForm();
     logEvent('login');
   }
 
@@ -1801,6 +1971,21 @@ function bindEvents() {
   els.retryChannelsBtn.addEventListener('click', restartChannelsSubscription);
   els.deleteAccountBtn.addEventListener('click', handleDeleteAccount);
 
+  // Tournament registration
+  els.tournamentOpenBtn.addEventListener('click', () => {
+    location.hash = '#tournament';
+  });
+  els.tournamentBackBtn.addEventListener('click', () => {
+    clearRouteHash();
+    route();
+  });
+  els.tournamentForm.addEventListener('submit', handleTournamentSubmit);
+  els.tournamentForm.addEventListener('input', (event) => {
+    const fieldName = event.target && event.target.name;
+    if (fieldName) clearTournamentFieldError(fieldName);
+    hideFormMessage(els.tournamentMessage);
+  });
+
   // Floating bottom navigation
   if (els.bottomNavHome) {
     els.bottomNavHome.addEventListener('click', () => {
@@ -1827,7 +2012,7 @@ function bindEvents() {
 
   // Admin screen
   els.adminBackBtn.addEventListener('click', () => {
-    clearAdminHash();
+    clearRouteHash();
     route();
   });
   els.adminLogoutBtn.addEventListener('click', handleLogout);
@@ -1864,6 +2049,8 @@ async function init() {
   initTheme();
   initNotifyPreference();
   bindEvents();
+  syncTournamentLinks();
+  updateTournamentAvailability();
   updateOnlineStatus();
   registerServiceWorker();
 

@@ -2,7 +2,9 @@
 
 خطوات تشغيل ونشر **Yousef Live Hub** بتكلفة صفر جنيه على الخطط المجانية.
 
-## الحالة الحالية (الإصدار 2.3 — منشور ويعمل)
+## الحالة الحالية (الإصدار 2.4 — منشور ويعمل)
+
+> **جديد في 2.4:** قسم **تسجيل البطولات** للمستخدمين المسجّلين دخول فقط: زر انضمام لسيرفر **JOE** على ديسكورد (`https://discord.gg/KwyqKfuC6M`) + فورم (اسم اللاعب + ID اللعبة + رقم الواتساب) بيتحقق من البيانات ويبعتها تلقائيًا كرسالة Embed لروم «بطولات» على ديسكورد عبر Webhook. رابط الـ Webhook مش موجود في المستودع العام: بيتحقن وقت النشر على GitHub Pages من السر `DISCORD_TOURNAMENT_WEBHOOK` (workflow جديد `.github/workflows/deploy-pages.yml`)، ووقت البناء الأصلي من متغير البيئة `DISCORD_TOURNAMENT_WEBHOOK` أو الملف المحلي `.tournament-webhook` (مستثنى من Git). لو الـ Webhook مش متوفر، الفورم بيظهر مقفول برسالة واضحة وباقي التطبيق يشتغل عادي. سياسة الخصوصية والشروط اتحدّثوا للإفصاح عن بيانات التسجيل المرسلة لديسكورد، وCSP اتوسّع لـ `https://discord.com`.
 
 > **جديد في 2.3:** قناتان افتراضيتان مدمجتان في التطبيق (`default-channels.mjs`): «تيك توك 2» (`https://www.tiktok.com/@mgrim.ci9`) و«واتساب» (`https://whatsapp.com/channel/0029VbDIKA8CcW4gzBUFFx3B`). بيظهروا تلقائيًا مع قنوات Firestore في الرئيسية وصفحة الهبوط من غير أي تعديل في قاعدة البيانات أو الصلاحيات. لو الأدمن أضاف قناة من لوحة التحكم بنفس الرابط، نسخة Firestore بتحل محل الافتراضية تلقائيًا (مقارنة الرابط بتتجاهل `?query` و`#hash` والـ `/` الأخيرة). الملف الجديد مضاف لـ `APP_SHELL` في `sw.js` ولقائمة `FILES` في `scripts/build-native.mjs`.
 
@@ -15,10 +17,10 @@
 > **جديد في 2.0:** صفحة هبوط عامة مع معاينة القنوات، وضع فاتح/داكن، تنبيهات لايف، أوفلاين كامل عبر Firestore Persistent Cache، إحصائيات مجهولة في لوحة الأدمن (تحتاج نشر `firestore.rules` المحدّث)، وأغلفة أصلية Android/iOS (Capacitor) وWindows (Tauri).
 
 - **الموقع المباشر:** https://yousefmagdy51.github.io/yousef-live-hub/
-- **المستودع:** https://github.com/yousefmagdy51/yousef-live-hub (عام، وGitHub Pages منشور من `main` / root).
+- **المستودع:** https://github.com/yousefmagdy51/yousef-live-hub (عام، وGitHub Pages منشور عبر GitHub Actions من `.github/workflows/deploy-pages.yml`).
 - **Firebase:** مشروع `yousef-live-hub` (خطة Spark) — قاعدة Firestore في `me-central1` والقواعد من `firestore.rules` منشورة، وEmail/Password وGoogle مفعّلين، والدومين `yousefmagdy51.github.io` ضمن Authorized domains.
 - **`config.js`:** مضبوط بإعدادات ويب المشروع الحقيقي.
-- **GitHub Secrets:** `FIREBASE_PROJECT_ID` و`FIREBASE_API_KEY` مضافان. `TWITCH_CLIENT_ID` و`TWITCH_CLIENT_SECRET` لسه ناقصين (اختياريين حاليًا لحد ما تُضاف قناة Twitch).
+- **GitHub Secrets:** `FIREBASE_PROJECT_ID` و`FIREBASE_API_KEY` مضافان. `DISCORD_TOURNAMENT_WEBHOOK` مطلوب لتفعيل تسجيل البطولات (لحد ما يتضاف، فورم التسجيل بيظهر مقفول). `TWITCH_CLIENT_ID` و`TWITCH_CLIENT_SECRET` لسه ناقصين (اختياريين حاليًا لحد ما تُضاف قناة Twitch).
 - **القنوات:** القنوات الثلاث (يوتيوب، تيك توك، ديسكورد) مضافة بالفعل في Firestore.
 - **حساب الأدمن:** حساب أدمن موثّق البريد ووثيقة `admins/{uid}` مضافة. كلمة المرور تُعيَّن عن طريق رابط «إعادة تعيين كلمة المرور» المرسل على بريد صاحب المشروع.
 
@@ -91,10 +93,23 @@
 
 1. المستودع موجود على GitHub باسم `yousefmagdy51/yousef-live-hub` والفرع `main` مرفوع ومتتبَّع.
 2. صفحات GitHub مفعّلة من **Settings → Pages**:
-   - Source: `Deploy from a branch`
-   - Branch: `main` / `/ (root)`
-3. الموقع متاح على `https://yousefmagdy51.github.io/yousef-live-hub/` بعد كل push على `main`.
-4. تأكد من وجود ملف `.nojekyll` في الجذر (موجود بالفعل).
+   - Source: **GitHub Actions** (workflow `.github/workflows/deploy-pages.yml`).
+   - workflow بيشتغل مع كل push على `main` أو يدويًا من تبويب Actions.
+3. قبل رفع الملفات، الـ workflow بيحقن `DISCORD_TOURNAMENT_WEBHOOK` (لو موجود في Secrets) في نسخة النشر فقط من `tournament-config.js`، فمفيش Webhook متخزن في المستودع.
+4. الموقع متاح على `https://yousefmagdy51.github.io/yousef-live-hub/` بعد كل push على `main`.
+5. تأكد من وجود ملف `.nojekyll` في الجذر (موجود بالفعل).
+6. لو حبيت ترجع لـ `Deploy from a branch`، لازم تحذف/تعطّل الـ workflow الأول وتضبط `Settings → Pages → Source` يدويًا (وساعتها مش هيتحقن أي Webhook).
+
+### إنشاء Discord Webhook وتسجيله (مرة واحدة)
+
+1. افتح ديسكورد (موبايل أو كمبيوتر) وسجّل دخول بحسابك اللي معاه صلاحية إدارة السيرفر **JOE**.
+2. ادخل سيرفر **JOE** → روم **«بطولات»** → اضغط على ترس الإعدادات جنب اسم الروم → **Integrations / التكاملات** → **Webhooks** → **New Webhook**.
+3. سمّيه مثلًا «تسجيل البطولات» واكتب/انسخ **Webhook URL**.
+4. ضيفه في GitHub: **Settings → Secrets and variables → Actions → New repository secret** بالاسم `DISCORD_TOURNAMENT_WEBHOOK` والقيمة رابط الـ Webhook.
+5. شغّل workflow **Deploy to GitHub Pages** يدويًا (أو اعمل push جديد) عشان الصفحة المنشورة تاخد الـ Webhook الجديد.
+6. للبناءات الأصلية محليًا: حط الرابط في ملف `.tournament-webhook` في جذر المشروع (مستثنى من Git) أو صدّره كمتغير بيئة `DISCORD_TOURNAMENT_WEBHOOK` قبل `npm run build:native` / `npm run tauri:build`.
+
+> تنبيه: رابط الـ Webhook لازم يفضل سرّي. لو اتسرّب أو اتساءل استخدامه، ارجع لديسكورد واعمل **Regenerate** للـ Webhook وحدّث السر في GitHub.
 
 ## 6. إعداد GitHub Secrets للفحص التلقائي
 
@@ -104,6 +119,7 @@
 | --- | --- | --- |
 | `FIREBASE_PROJECT_ID` | معرّف مشروع Firebase (`projectId`) | نعم |
 | `FIREBASE_API_KEY` | مفتاح Web API الخاص بـ Firebase (`apiKey`) | نعم |
+| `DISCORD_TOURNAMENT_WEBHOOK` | رابط Webhook روم «بطولات» في سيرفر JOE لتسجيل البطولات | لتفعيل تسجيل البطولات (بدونه الفورم مقفول) |
 | `TWITCH_CLIENT_ID` | Client ID من Twitch Developer Console | لفحص Twitch |
 | `TWITCH_CLIENT_SECRET` | Client Secret من Twitch Developer Console | لفحص Twitch |
 | `YOUTUBE_API_KEY` | مفتاح YouTube Data API v3 | غير مستخدم حاليًا (YouTube يدوي افتراضيًا)؛ أضفه إلى `live.yml` فقط بعد قرار 15.1 |
@@ -163,7 +179,8 @@ npm run tauri:build      # يبني تطبيق Windows (EXE/MSI) في src-tauri/
 - **Firebase Auth على الموبايل:** سجّل الدخول بالإيميل/الباسورد يشتغل مباشرة. دخول Google داخل WebView على iOS/Android قد يحتاج إضافة Capacitor plugin مثل `@capacitor-firebase/authentication` أو `@capacitor/browser` لتفادي حظر النوافذ المنبثقة (يحتاج أيضًا `google-services.json` و`GoogleService-Info.plist`).
 - **نطاقات Firebase Authorized domains:** أضف `localhost` لو مش موجود (لـ Capacitor Android) وإن لزم أضف النطاق المخصص.
 - **تحديث الأصول:** بعد أي تعديل في ملفات الويب شغّل `npm run cap:sync` قبل بناء Android/iOS، و`npm run tauri:build` لسطح المكتب. بعد أي تعديل في الهوية البصرية شغّل `npm run assets:generate` (يولّد أيضًا `assets/` و`store/` ويحدّث أيقونات Android/iOS وشاشات البداية).
-- **إصدارات التطبيقات:** الإصدار الحالي `2.3.0` في `package.json` و`src-tauri/tauri.conf.json` و`src-tauri/Cargo.toml` (و`Cargo.lock` بعد البناء) و`android/app/build.gradle` (`versionName "2.3.0"` / `versionCode 5`) و`ios/App/App.xcodeproj/project.pbxproj` (`MARKETING_VERSION = 2.3.0` / `CURRENT_PROJECT_VERSION = 5`). ارفع `CACHE_VERSION` في `sw.js` مع كل إصدار ويب جديد.
+- **تسجيل البطولات في الأغلفة الأصلية:** `npm run build:native` بينسخ `tournament-config.js` و`scripts/lib/tournament.mjs` وبعدها بيحقن الـ Webhook في `dist-native/tournament-config.js` فقط من `DISCORD_TOURNAMENT_WEBHOOK` أو `.tournament-webhook`. لو الاتنين مش موجودين، الفورم بيظهر مقفول في البناء الأصلي كذلك.
+- **إصدارات التطبيقات:** الإصدار الحالي `2.4.0` في `package.json` و`src-tauri/tauri.conf.json` و`src-tauri/Cargo.toml` (و`Cargo.lock` بعد البناء) و`android/app/build.gradle` (`versionName "2.4.0"` / `versionCode 6`) و`ios/App/App.xcodeproj/project.pbxproj` (`MARKETING_VERSION = 2.4.0` / `CURRENT_PROJECT_VERSION = 6`). ارفع `CACHE_VERSION` في `sw.js` مع كل إصدار ويب جديد.
 - **التوقيع:** مثبّتات Windows الحالية غير موقّعة (تحذير SmartScreen متوقع). Android يحتاج keystore خاص بك، وiOS يحتاج فريق Apple Developer.
 
 ## 11. تثبيت PWA على الأجهزة
@@ -174,7 +191,7 @@ npm run tauri:build      # يبني تطبيق Windows (EXE/MSI) في src-tauri/
 
 > ملاحظة: تنبيهات اللايف تعمل والتطبيق مفتوح فقط (Notification API + Service Worker محليًا). الإشعارات والتطبيق مغلق تحتاج FCM/APNs + Cloud Function، وهي غير منفذة حاليًا.
 
-## 12. جاهزية التوزيع والإصدار 2.3
+## 12. جاهزية التوزيع والإصدار 2.4
 
 ### تم محليًا
 
@@ -186,7 +203,8 @@ npm run tauri:build      # يبني تطبيق Windows (EXE/MSI) في src-tauri/
 - نصوص النشر واستبيانات Data Safety / App Privacy في [store/STORE_LISTING.md](store/STORE_LISTING.md).
 - القنوات الافتراضية المدمجة (2.3): «تيك توك 2» و«واتساب» تظهر تلقائيًا مع قنوات Firestore، وقناة Firestore بنفس الرابط تحل محلها تلقائيًا.
 - الصفحة الرئيسية الجديدة (2.2) مع شريط التنقل السفلي وبطاقات القنوات المطوّرة (وتظهر الديسكورد بأيقونتها ولونها البنفسجي)، مع اختبارات e2e إضافية لشريط التنقل وصلاحيات الأدمن.
-- اختبارات الوحدة وPlaywright (بما فيها صفحة الشروط والوضع الفاتح/الداكن وشريط التنقل والقنوات الافتراضية) ناجحة، وبناء Tauri 2.3.0 ينتج MSI + NSIS.
+- تسجيل البطولات (2.4): بطاقة في الرئيسية + شاشة تسجيل للمسجّلين فقط (اسم اللاعب + ID اللعبة + واتساب) مع تحقق عربي كامل، إرسال Embed لروم «بطولات» عبر Webhook، حالات نجاح/خطأ/إغلاق، تحديث سياسة الخصوصية والشروط، وحقن الـ Webhook وقت النشر/البناء بدون تخزينه في المستودع.
+- اختبارات الوحدة وPlaywright (بما فيها صفحة الشروط والوضع الفاتح/الداكن وشريط التنقل والقنوات الافتراضية وتسجيل البطولات) ناجحة، وبناء Tauri 2.4.0 ينتج MSI + NSIS.
 
 ### متبقٍ (يتطلب حساب أو جهازًا من عندك)
 
@@ -199,6 +217,7 @@ npm run tauri:build      # يبني تطبيق Windows (EXE/MSI) في src-tauri/
 | فحص تلقائي للايف | إضافة أسرار `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET` (و`KICK` لو مستخدم) و`YOUTUBE_API_KEY` مع تفعيل `YOUTUBE_AUTO_CHECK_ENABLED` في `live.yml`؛ حاليًا التشغيل اليدوي متاح. |
 | إشعارات والتطبيق مغلق | FCM/APNs + Cloud Function تراقب حالة اللايف (غير منفذ). |
 | Google Sign-In داخل WebView | `@capacitor-firebase/authentication` + `google-services.json` و`GoogleService-Info.plist`؛ الإيميل/الباسورد يعمل بدونها. |
+| تفعيل تسجيل البطولات | إنشاء Webhook في روم «بطولات» بسيرفر JOE وإضافته كسر `DISCORD_TOURNAMENT_WEBHOOK` في GitHub (وكذلك `.tournament-webhook` محليًا قبل بناء الأغلفة الأصلية). |
 | بريد دعم عام | اختياري: إضافة بريد دعم بجانب رابط الديسكورد في صفحات المتاجر. |
 
 تفاصيل خطوات التوقيع والنشر لكل متجر موجودة في [store/STORE_LISTING.md](store/STORE_LISTING.md).

@@ -2,6 +2,7 @@
 // Builds the minimal static bundle used by the native shells (Capacitor/Tauri).
 // Copies only runtime files (no tests, no dev tooling) into dist-native/.
 
+import { execFileSync } from 'node:child_process';
 import { cp, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +16,7 @@ const FILES = [
   'app.js',
   'config.js',
   'default-channels.mjs',
+  'tournament-config.js',
   'theme-init.js',
   'manifest.json',
   'privacy.html',
@@ -36,5 +38,15 @@ for (const file of FILES) {
 for (const dir of DIRS) {
   await cp(path.join(ROOT, dir), path.join(OUT, dir), { recursive: true });
 }
+
+// Inject the Discord webhook into the copied bundle only, so the source file in
+// the public repository keeps its empty placeholder. Uses the
+// DISCORD_TOURNAMENT_WEBHOOK env var or a local .tournament-webhook file; with
+// neither, tournament registration stays closed in the native build.
+execFileSync(
+  process.execPath,
+  [path.join(ROOT, 'scripts', 'inject-tournament-webhook.mjs'), 'dist-native/tournament-config.js'],
+  { stdio: 'inherit' }
+);
 
 console.log(`Native web bundle ready at ${path.relative(ROOT, OUT)}/`);

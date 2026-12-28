@@ -75,9 +75,14 @@ const emptyLive = () => ({ updatedAt: freshIso(), channels: {} });
  * Inject the fake backend and intercept live.json for this page.
  * By default the built-in default channels are stubbed out so each test controls
  * the exact channel list; pass `defaultChannels: true` to load the real ones.
+ * The tournament webhook is empty unless `tournamentWebhook` is passed, so the
+ * public repository placeholder never makes a real network request.
  * Returns a controller to swap the live.json payload (null = HTTP 503).
  */
-async function setupApp(page, { seed = {}, live = emptyLive(), defaultChannels = false } = {}) {
+async function setupApp(
+  page,
+  { seed = {}, live = emptyLive(), defaultChannels = false, tournamentWebhook = '' } = {}
+) {
   await page.addInitScript(installFakeBackend, seed);
   if (!defaultChannels) {
     await page.route('**/default-channels.mjs', async (route) => {
@@ -88,6 +93,19 @@ async function setupApp(page, { seed = {}, live = emptyLive(), defaultChannels =
       });
     });
   }
+  await page.route('**/tournament-config.js', async (route) => {
+    const config = {
+      discordInviteUrl: 'https://discord.gg/KwyqKfuC6M',
+      discordServerName: 'JOE',
+      discordChannelName: 'بطولات',
+      webhookUrl: tournamentWebhook,
+    };
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/javascript; charset=utf-8',
+      body: `export const tournamentConfig = Object.freeze(${JSON.stringify(config)});`,
+    });
+  });
   let payload = live;
   await page.route('**/live.json*', async (route) => {
     if (payload === null) {
@@ -1163,4 +1181,197 @@ test('admin statistics degrade gracefully when the events collection is unavaila
   await expect(page.locator('#stats-installs')).toHaveText('—');
   await expect(page.locator('#stats-logins')).toHaveText('—');
   await expect(page.locator('#stats-note')).toBeVisible();
+});
+
+// ---------------------------------------------------------------------------
+// Tournament registration
+// ---------------------------------------------------------------------------
+
+const TOURNAMENT_INVITE = 'https://discord.gg/KwyqKfuC6M';
+const TEST_WEBHOOK = 'https://discord.com/api/webhooks/123456789012345678/test-token_abc';
+
+test('guests must log in before tournament registration and keep the #tournament destination', async ({ page }) => {
+  await setupApp(page, { seed: { users: [USER] }, tournamentWebhook: TEST_WEBHOOK });
+  await page.goto('/#tournament');
+
+  // Guests only see the landing/login screen; the form stays hidden.
+  await expect(page.locator('#auth-screen')).toBeVisible();
+  await expect(page.locator('#tournament-screen')).toBeHidden();
+  await expect(page.locator('#home-screen')).toBeHidden();
+
+  // After login, the guest lands directly on the tournament screen.
+  await fillLogin(page, USER.email, USER.password);
+  await expect(page.locator('#tournament-screen')).toBeVisible();
+  await expect(page.locator('#home-screen')).toBeHidden();
+  await expect(page).toHaveURL(/#tournament$/);
+  await expect(page.locator('#tournament-account-email')).toHaveText(USER.email);
+
+  const discordLink = page.locator('#tournament-discord-link');
+  await expect(discordLink).toHaveAttribute('href', TOURNAMENT_INVITE);
+  await expect(discordLink).toHaveAttribute('target', '_blank');
+  await expect(discordLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+  // The form is open and ready because a valid webhook is configured.
+  await expect(page.locator('#tournament-closed')).toBeHidden();
+  await expect(page.locator('#tournament-submit')).toBeEnabled();
+});
+
+test('home tournament card opens the registration screen and back returns home', async ({ page }) => {
+  await setupApp(page, { seed: { users: [USER], channels: [YT_CHANNEL] }, tournamentWebhook: TEST_WEBHOOK });
+  await page.goto('/');
+  await loginAs(page, USER);
+
+  const card = page.locator('#tournament-card');
+  await expect(card).toBeVisible();
+  await expect(card).toContainText('تسجيل البطولات');
+  const cardLink = page.locator('#tournament-card-discord-link');
+  await expect(cardLink).toHaveAttribute('href', TOURNAMENT_INVITE);
+  await expect(cardLink).toHaveAttribute('target', '_blank');
+  await expect(cardLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+  await page.locator('#tournament-open-btn').click();
+  await expect(page.locator('#tournament-screen')).toBeVisible();
+  await expect(page.locator('#home-screen')).toBeHidden();
+  await expect(page).toHaveURL(/#tournament$/);
+  await expect(page.locator('#tournament-title')).toHaveText('تسجيل البطولات');
+  await expect(page.locator('#tournament-player-name')).toBeVisible();
+  await expect(page.locator('#tournament-game-id')).toBeVisible();
+  await expect(page.locator('#tournament-whatsapp')).toBeVisible();
+
+  await page.locator('#tournament-back-btn').click();
+  await expect(page.locator('#home-screen')).toBeVisible();
+  await expect(page.locator('#tournament-screen')).toBeHidden();
+  await expect(page).not.toHaveURL(/#tournament$/);
+});
+
+test('tournament registration stays closed when no webhook is configured', async ({ page }) => {
+  await setupApp(page, { seed: { users: [USER] } });
+  await page.goto('/');
+  await loginAs(page, USER);
+  await page.locator('#tournament-open-btn').click();
+
+  await expect(page.locator('#tournament-screen')).toBeVisible();
+  await expect(page.locator('#tournament-closed')).toBeVisible();
+  await expect(page.locator('#tournament-closed')).toContainText('التسجيل في البطولة مقفول مؤقتًا');
+  await expect(page.locator('#tournament-submit')).toBeDisabled();
+
+  // The Discord invite stays available even while the form is closed.
+  await expect(page.locator('#tournament-discord-link')).toHaveAttribute('href', TOURNAMENT_INVITE);
+});
+
+test('tournament registration validates fields and posts an embed to the Discord webhook', async ({ page }) => {
+  const sent = [];
+  await page.route('https://discord.com/api/webhooks/**', async (route) => {
+    const request = route.request();
+    sent.push({
+      method: request.method(),
+      url: request.url(),
+      contentType: request.headers()['content-type'] || '',
+      body: request.postDataJSON(),
+    });
+    await route.fulfill({ status: 204, contentType: 'text/plain', body: '' });
+  });
+  await setupApp(page, { seed: { users: [USER] }, tournamentWebhook: TEST_WEBHOOK });
+  await page.goto('/');
+  await loginAs(page, USER);
+  await page.locator('#tournament-open-btn').click();
+  await expect(page.locator('#tournament-screen')).toBeVisible();
+
+  // 1) Empty submit: Arabic errors under every field, nothing sent.
+  await page.locator('#tournament-submit').click();
+  await expect(page.locator('#err-tournament-player-name')).toHaveText('اكتب اسم اللاعب');
+  await expect(page.locator('#err-tournament-game-id')).toHaveText('اكتب الـ ID بتاعك');
+  await expect(page.locator('#err-tournament-whatsapp')).toHaveText('اكتب رقم الواتساب');
+  await expect(page.locator('#tournament-player-name')).toHaveAttribute('aria-invalid', 'true');
+  expect(sent).toHaveLength(0);
+
+  // 2) Invalid values: format errors, still nothing sent.
+  await page.locator('#tournament-player-name').fill('ي');
+  await page.locator('#tournament-game-id').fill('A');
+  await page.locator('#tournament-whatsapp').fill('0101234abc');
+  await page.locator('#tournament-submit').click();
+  await expect(page.locator('#err-tournament-player-name')).toHaveText('اسم اللاعب قصير جدًا');
+  await expect(page.locator('#err-tournament-game-id')).toHaveText('الـ ID قصير جدًا');
+  await expect(page.locator('#err-tournament-whatsapp')).toHaveText('رقم الواتساب مش مكتوب صح');
+  expect(sent).toHaveLength(0);
+
+  // 3) Valid values: typing clears the old error and the payload is normalized.
+  await page.locator('#tournament-player-name').fill('  يوسف   أحمد  ');
+  await page.locator('#tournament-game-id').fill('  PUBG-778899 ');
+  await page.locator('#tournament-whatsapp').fill('+20 101 234 5678');
+  await expect(page.locator('#err-tournament-player-name')).toBeHidden();
+  await expect(page.locator('#err-tournament-game-id')).toBeHidden();
+  await expect(page.locator('#err-tournament-whatsapp')).toBeHidden();
+  await page.locator('#tournament-submit').click();
+
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].method).toBe('POST');
+  expect(sent[0].url).toBe(TEST_WEBHOOK);
+  expect(sent[0].contentType).toContain('application/json');
+  expect(sent[0].body.username).toBe('تسجيل البطولات');
+  expect(sent[0].body.allowed_mentions).toEqual({ parse: [] });
+  expect(sent[0].body.embeds).toHaveLength(1);
+  const [embed] = sent[0].body.embeds;
+  expect(embed.title).toBe('تسجيل جديد في البطولة');
+  expect(embed.fields).toEqual([
+    { name: 'اسم اللاعب', value: 'يوسف أحمد', inline: false },
+    { name: 'الـ ID', value: 'PUBG-778899', inline: true },
+    { name: 'واتساب', value: '+201012345678', inline: true },
+    { name: 'حساب التطبيق', value: USER.email, inline: false },
+  ]);
+
+  // Success state is shown and the form is cleared for the next player.
+  await expect(page.locator('#tournament-success')).toBeVisible();
+  await expect(page.locator('#tournament-success-text')).toContainText('يوسف أحمد');
+  await expect(page.locator('#tournament-message')).toBeHidden();
+  await expect(page.locator('#tournament-player-name')).toHaveValue('');
+  await expect(page.locator('#tournament-game-id')).toHaveValue('');
+  await expect(page.locator('#tournament-whatsapp')).toHaveValue('');
+  await expect(page.locator('#tournament-submit')).toBeEnabled();
+});
+
+test('tournament registration reports Discord failures, keeps the values and allows retrying', async ({ page }) => {
+  let status = 429;
+  const sent = [];
+  await page.route('https://discord.com/api/webhooks/**', async (route) => {
+    sent.push(route.request().postDataJSON());
+    await route.fulfill({ status, contentType: 'text/plain', body: '' });
+  });
+  await setupApp(page, { seed: { users: [USER] }, tournamentWebhook: TEST_WEBHOOK });
+  await page.goto('/');
+  await loginAs(page, USER);
+  await page.locator('#tournament-open-btn').click();
+  await expect(page.locator('#tournament-screen')).toBeVisible();
+
+  await page.locator('#tournament-player-name').fill('لاعب تجريبي');
+  await page.locator('#tournament-game-id').fill('1234567890');
+  await page.locator('#tournament-whatsapp').fill('01012345678');
+  await page.locator('#tournament-submit').click();
+
+  // 429 rate limit: Arabic message, values kept, no success state.
+  await expect(page.locator('#tournament-message')).toBeVisible();
+  await expect(page.locator('#tournament-message')).toHaveText('التسجيلات اتبعتت بسرعة، استنى شوية وجرب تاني.');
+  await expect(page.locator('#tournament-success')).toBeHidden();
+  await expect(page.locator('#tournament-player-name')).toHaveValue('لاعب تجريبي');
+  await expect(page.locator('#tournament-submit')).toBeEnabled();
+  expect(sent).toHaveLength(1);
+
+  // 500 server error: generic Arabic message, still retryable.
+  status = 500;
+  await page.locator('#tournament-submit').click();
+  await expect(page.locator('#tournament-message')).toHaveText(
+    'مش قادر أبعت التسجيل لديسكورد دلوقتي. اتأكد من النت وجرب تاني.'
+  );
+  await expect(page.locator('#tournament-success')).toBeHidden();
+  expect(sent).toHaveLength(2);
+
+  // Next attempt succeeds.
+  status = 204;
+  await page.locator('#tournament-submit').click();
+  await expect(page.locator('#tournament-success')).toBeVisible();
+  await expect(page.locator('#tournament-message')).toBeHidden();
+  await expect.poll(() => sent.length).toBe(3);
+  expect(sent[2].embeds[0].fields[1]).toEqual({ name: 'الـ ID', value: '1234567890', inline: true });
+  // A local Egyptian number (leading 0) is sent as typed.
+  expect(sent[2].embeds[0].fields[2]).toEqual({ name: 'واتساب', value: '01012345678', inline: true });
 });

@@ -3,7 +3,7 @@
 // requests (those are cross-origin and bypass the worker entirely).
 // Bump CACHE_VERSION when releasing a new app shell.
 
-const CACHE_VERSION = 'v2.3.0';
+const CACHE_VERSION = 'v2.4.0';
 const CACHE_PREFIX = 'ylh-static-';
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
 
@@ -15,12 +15,14 @@ const APP_SHELL = [
   './app.js',
   './config.js',
   './default-channels.mjs',
+  './tournament-config.js',
   './theme-init.js',
   './manifest.json',
   './privacy.html',
   './terms.html',
   './scripts/lib/validate.mjs',
   './scripts/lib/merge.mjs',
+  './scripts/lib/tournament.mjs',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
