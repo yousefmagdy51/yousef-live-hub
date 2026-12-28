@@ -2,6 +2,16 @@
 
 خطوات تشغيل ونشر **Yousef Live Hub** بتكلفة صفر جنيه على الخطط المجانية.
 
+## الحالة الحالية (منشور ويعمل)
+
+- **الموقع المباشر:** https://yousefmagdy51.github.io/yousef-live-hub/
+- **المستودع:** https://github.com/yousefmagdy51/yousef-live-hub (عام، وGitHub Pages منشور من `main` / root).
+- **Firebase:** مشروع `yousef-live-hub` (خطة Spark) — قاعدة Firestore في `me-central1` والقواعد من `firestore.rules` منشورة، وEmail/Password وGoogle مفعّلين، والدومين `yousefmagdy51.github.io` ضمن Authorized domains.
+- **`config.js`:** مضبوط بإعدادات ويب المشروع الحقيقي.
+- **GitHub Secrets:** `FIREBASE_PROJECT_ID` و`FIREBASE_API_KEY` مضافان. `TWITCH_CLIENT_ID` و`TWITCH_CLIENT_SECRET` لسه ناقصين (اختياريين حاليًا لحد ما تُضاف قناة Twitch).
+- **القنوات:** القنوات الثلاث (يوتيوب، تيك توك، ديسكورد) مضافة بالفعل في Firestore.
+- **حساب الأدمن:** حساب أدمن موثّق البريد ووثيقة `admins/{uid}` مضافة. كلمة المرور تُعيَّن عن طريق رابط «إعادة تعيين كلمة المرور» المرسل على بريد صاحب المشروع.
+
 ## المتطلبات
 
 - حساب GitHub (مجاني) — يُفضّل جعل المستودع عامًا (Public) لتكون دقائق GitHub Actions مفتوحة.
@@ -18,7 +28,7 @@
    - فعّل **Email/Password**.
    - فعّل **Google** واختر بريد الدعم.
 3. من **Authentication → Settings → Authorized domains**:
-   - أضف دومين GitHub Pages الخاص بك: `USERNAME.github.io` (وكذلك `127.0.0.1` و`localhost` للاختبار المحلي).
+   - أضف دومين GitHub Pages الخاص بك: `yousefmagdy51.github.io` (وكذلك `127.0.0.1` و`localhost` للاختبار المحلي).
 4. من **Firestore Database**:
    - أنشئ قاعدة بيانات (Production mode).
    - انشر محتوى ملف `firestore.rules` كما هو من تبويب **Rules** (أو عبر Firebase CLI).
@@ -37,7 +47,7 @@
 
 ### القنوات الجاهزة للإضافة
 
-بعد الدخول بحساب الأدمن، أضف القنوات التالية من لوحة التحكم بالقيم دي (تم التحقق من الروابط بـ `validateChannel`):
+القنوات التالية **مضافة بالفعل في Firestore**. لو حبيت تضيفها لمشروع جديد من لوحة التحكم استخدم القيم دي (تم التحقق من الروابط بـ `validateChannel`):
 
 | اسم القناة | المنصة | الرابط | الترتيب | حقل إضافي (اختياري) |
 | --- | --- | --- | --- | --- |
@@ -66,13 +76,13 @@
 
 ده مقصود لحماية البريد الشخصي لصاحب المشروع من الظهور العلني. لو حبيت تضيف بريدًا مخصصًا للدعم مستقبلًا (Gmail منفصل مثلًا)، استبدل به أو أضفه بجانب رابط الديسكورد في `privacy.html`.
 
-## 5. الرفع والنشر على GitHub Pages
+## 5. الرفع والنشر على GitHub Pages (تم)
 
-1. ارفع محتويات مجلد `yousef-live-hub` إلى مستودع GitHub على الفرع `main`.
-2. افتح **Settings → Pages**:
+1. المستودع موجود على GitHub باسم `yousefmagdy51/yousef-live-hub` والفرع `main` مرفوع ومتتبَّع.
+2. صفحات GitHub مفعّلة من **Settings → Pages**:
    - Source: `Deploy from a branch`
    - Branch: `main` / `/ (root)`
-3. انتظر بضع دقائق حتى يصبح الموقع متاحًا على `https://USERNAME.github.io/REPO/`.
+3. الموقع متاح على `https://yousefmagdy51.github.io/yousef-live-hub/` بعد كل push على `main`.
 4. تأكد من وجود ملف `.nojekyll` في الجذر (موجود بالفعل).
 
 ## 6. إعداد GitHub Secrets للفحص التلقائي
@@ -86,6 +96,8 @@
 | `TWITCH_CLIENT_ID` | Client ID من Twitch Developer Console | لفحص Twitch |
 | `TWITCH_CLIENT_SECRET` | Client Secret من Twitch Developer Console | لفحص Twitch |
 | `YOUTUBE_API_KEY` | مفتاح YouTube Data API v3 | غير مستخدم حاليًا (YouTube يدوي افتراضيًا)؛ أضفه إلى `live.yml` فقط بعد قرار 15.1 |
+
+> الحالة: `FIREBASE_PROJECT_ID` و`FIREBASE_API_KEY` مضافان بالفعل. أضف `TWITCH_CLIENT_ID` و`TWITCH_CLIENT_SECRET` فقط عندما تريد إضافة قناة Twitch للفحص التلقائي.
 
 ## 7. اختبار الفحص التلقائي يدويًا
 

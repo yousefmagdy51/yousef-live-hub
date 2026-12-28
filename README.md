@@ -2,6 +2,9 @@
 
 صفحة روابط ذكية وتطبيق ويب قابل للتنصيب (PWA) لصانع المحتوى، مبني بـ **HTML + CSS + JavaScript (ES Modules)** بدون خطوة بناء (no build step)، مع Firebase Authentication وFirestore واستضافة مجانية على GitHub Pages.
 
+- **الموقع المباشر:** https://yousefmagdy51.github.io/yousef-live-hub/
+- **المستودع:** https://github.com/yousefmagdy51/yousef-live-hub
+
 ## المميزات (الإصدار 1.0)
 
 - تسجيل دخول بالإيميل والباسورد (مع إيميل تأكيد) أو بحساب Google (مع fallback بـ redirect).
