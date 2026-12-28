@@ -1,6 +1,10 @@
 # Scheduled live-status checker (section 9.3).
 # Runs every 5 minutes (minimum GitHub Actions cron interval) and commits
-# live.json ONLY when its contents actually change.
+# live.json / live-notify-state.json ONLY when their contents actually change.
+# When a channel goes live (automatic check on Twitch/Kick or the admin's
+# manual live toggle), the Rex Discord bot posts an announcement using the
+# DISCORD_BOT_TOKEN, DISCORD_LIVE_CHANNEL_ID and optional DISCORD_LIVE_ROLE_ID
+# repository secrets. Without those secrets the announcements are skipped.
 
 name: Check Live Status
 
@@ -42,16 +46,19 @@ jobs:
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
           TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
           TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_LIVE_CHANNEL_ID: ${{ secrets.DISCORD_LIVE_CHANNEL_ID }}
+          DISCORD_LIVE_ROLE_ID: ${{ secrets.DISCORD_LIVE_ROLE_ID }}
         run: node scripts/check-live.mjs
 
-      - name: Commit live.json if changed
+      - name: Commit live status if changed
         run: |
-          if git diff --quiet -- live.json; then
-            echo "live.json unchanged; skipping commit."
+          if [ -z "$(git status --porcelain -- live.json live-notify-state.json)" ]; then
+            echo "live.json and live-notify-state.json unchanged; skipping commit."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add live.json
-          git commit -m "chore: update live.json [skip ci]"
+          git add -- live.json live-notify-state.json
+          git commit -m "chore: update live status [skip ci]"
           git push

@@ -4,14 +4,26 @@
 // (YouTube is manual-only by default, see DECISIONS.md), and writes live.json
 // atomically. Runs from GitHub Actions and can also be executed locally.
 //
+// Live announcements: when a channel becomes live (automatic check or the
+// admin's manual live toggle) a message is posted to Discord by a bot (Rex),
+// using DISCORD_BOT_TOKEN + DISCORD_LIVE_CHANNEL_ID (and optionally
+// DISCORD_LIVE_ROLE_ID to ping a role). The per-channel state is kept in
+// live-notify-state.json so every transition is announced only once.
+//
 // Security notes:
 // - Secrets only come from environment variables.
 // - Errors never include URLs, API keys, tokens or client secrets.
 
-import { mkdir, rename, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isSafeHttpsUrl } from './lib/validate.mjs';
+import {
+  buildLiveMessage,
+  isDiscordId,
+  normalizeDiscordToken,
+  sendDiscordMessage,
+} from './lib/discord-notify.mjs';
 
 // Open decision 15.1 defaults to option (c): YouTube stays manual-only in 1.0.
 // The YouTube check itself is implemented and tested, but not wired into the
@@ -19,6 +31,7 @@ import { isSafeHttpsUrl } from './lib/validate.mjs';
 export const YOUTUBE_AUTO_CHECK_ENABLED = false;
 
 export const LIVE_FILE_NAME = 'live.json';
+export const LIVE_STATE_FILE_NAME = 'live-notify-state.json';
 const FIRESTORE_PAGE_SIZE = 300;
 
 // Structured error that only carries a platform name and a safe code string.
@@ -398,6 +411,180 @@ export function buildLiveOutput(resultsByChannelId, now) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Live announcements (Discord bot) state
+// ---------------------------------------------------------------------------
+
+/**
+ * Sanitize a state object read from live-notify-state.json.
+ * Returns { channels: { [channelId]: { live: boolean } } }.
+ */
+export function normalizeNotifyState(raw) {
+  const channels = {};
+  const source =
+    raw && typeof raw === 'object' && raw.channels && typeof raw.channels === 'object'
+      ? raw.channels
+      : {};
+  for (const [id, entry] of Object.entries(source)) {
+    if (!id) continue;
+    if (entry && typeof entry === 'object' && typeof entry.live === 'boolean') {
+      channels[id] = { live: entry.live };
+    }
+  }
+  return { channels };
+}
+
+/** True when two channel-state maps hold the same ids with the same live flag. */
+export function sameNotifyChannels(a, b) {
+  const left = a && typeof a === 'object' ? a : {};
+  const right = b && typeof b === 'object' ? b : {};
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  if (leftKeys.length !== rightKeys.length) return false;
+  return leftKeys.every(
+    (id) =>
+      Object.prototype.hasOwnProperty.call(right, id) &&
+      Boolean(left[id]?.live) === Boolean(right[id]?.live)
+  );
+}
+
+/**
+ * Compare the effective live state (manualLive || auto check) with the state
+ * saved by the previous run and list the channels that just went live.
+ *
+ * - A channel that is live and was not live before (new channel or offline
+ *   before) produces a notification.
+ * - A channel whose automatic check failed keeps its previous state, because
+ *   its real status is unknown; it is never marked offline or notified.
+ * - Channels removed from Firestore are dropped from the next state.
+ */
+export function planLiveNotifications({ channels, outcomes, previousState, now }) {
+  const previousChannels = normalizeNotifyState(previousState).channels;
+  const safeOutcomes = outcomes && typeof outcomes === 'object' ? outcomes : {};
+  const nextChannels = {};
+  const notifications = [];
+
+  for (const channel of Array.isArray(channels) ? channels : []) {
+    const id = channel?.id;
+    if (typeof id !== 'string' || !id) continue;
+    const previous = previousChannels[id];
+    const wasLive = previous?.live === true;
+    const outcome = safeOutcomes[id];
+
+    const manualLive = channel.manualLive === true;
+    if (outcome && outcome.outcome === 'error' && !manualLive) {
+      // Auto check failed and there is no manual live signal: the real status
+      // is unknown, so keep the previous state untouched.
+      if (previous) nextChannels[id] = { live: wasLive };
+      continue;
+    }
+
+    const autoLive = outcome?.outcome === 'live';
+    const isLive = manualLive || autoLive;
+
+    if (isLive && !wasLive) {
+      notifications.push({
+        channelId: id,
+        channel,
+        url: autoLive && outcome.url ? outcome.url : channel.url,
+        platform: autoLive && outcome.platform ? outcome.platform : channel.platform,
+      });
+    }
+    nextChannels[id] = { live: isLive };
+  }
+
+  return {
+    nextState: {
+      updatedAt: new Date(now).toISOString(),
+      channels: nextChannels,
+    },
+    notifications,
+  };
+}
+
+async function loadNotifyState(statePath, log) {
+  let raw;
+  try {
+    raw = await readFile(statePath, 'utf8');
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return { channels: {} };
+    log.error('[check-live] notify state unreadable; starting fresh');
+    return { channels: {} };
+  }
+  try {
+    return normalizeNotifyState(JSON.parse(raw));
+  } catch {
+    log.error('[check-live] notify state invalid JSON; starting fresh');
+    return { channels: {} };
+  }
+}
+
+async function notifyLiveTransitions({
+  channels,
+  outcomes,
+  statePath,
+  discordToken,
+  discordChannelId,
+  roleId,
+  now,
+  fetchImpl,
+  log,
+}) {
+  if (!discordToken || !isDiscordId(discordChannelId)) {
+    if (discordToken || discordChannelId) {
+      log.error('[check-live] discord notifications disabled: invalid DISCORD_LIVE_CHANNEL_ID');
+    } else {
+      log.info(
+        '[check-live] discord notifications disabled (DISCORD_BOT_TOKEN/DISCORD_LIVE_CHANNEL_ID not set)'
+      );
+    }
+    return { notified: 0, notifyFailed: 0, stateChanged: false };
+  }
+
+  const previousState = await loadNotifyState(statePath, log);
+  const plan = planLiveNotifications({ channels, outcomes, previousState, now });
+  let notified = 0;
+  let notifyFailed = 0;
+
+  for (const item of plan.notifications) {
+    const payload = buildLiveMessage({
+      channel: item.channel,
+      url: item.url,
+      platform: item.platform,
+      roleId,
+      timestamp: now,
+    });
+    const sent = await sendDiscordMessage({
+      token: discordToken,
+      channelId: discordChannelId,
+      payload,
+      fetchImpl,
+    });
+    if (sent.ok) {
+      notified += 1;
+      log.info(`[check-live] discord notified channel=${item.channelId} platform=${item.platform}`);
+    } else {
+      notifyFailed += 1;
+      // Keep the previous state for this channel so the next run retries it.
+      const previous = previousState.channels[item.channelId];
+      if (previous) plan.nextState.channels[item.channelId] = { live: previous.live === true };
+      else delete plan.nextState.channels[item.channelId];
+      log.error(`[check-live] discord notify failed channel=${item.channelId} error=${sent.code}`);
+    }
+  }
+
+  let stateChanged = false;
+  if (!sameNotifyChannels(previousState.channels, plan.nextState.channels)) {
+    try {
+      await writeFileAtomic(statePath, `${JSON.stringify(plan.nextState, null, 2)}\n`);
+      stateChanged = true;
+    } catch {
+      log.error('[check-live] notify state write error=write_failed');
+    }
+  }
+  return { notified, notifyFailed, stateChanged };
+}
+
 const defaultLog = {
   info: (message) => console.log(message),
   error: (message) => console.error(message),
@@ -412,6 +599,7 @@ export async function runCheckLive(options = {}) {
     fetchImpl = fetch,
     env = process.env,
     outputPath = path.resolve(process.cwd(), LIVE_FILE_NAME),
+    statePath = path.resolve(process.cwd(), LIVE_STATE_FILE_NAME),
     now = () => new Date(),
     log = defaultLog,
     enableYouTube = YOUTUBE_AUTO_CHECK_ENABLED,
@@ -437,6 +625,7 @@ export async function runCheckLive(options = {}) {
   });
 
   const results = {};
+  const outcomes = {};
   let attempted = 0;
   let failed = 0;
   let liveCount = 0;
@@ -451,6 +640,7 @@ export async function runCheckLive(options = {}) {
         log.error(`[check-live] channel=${channelId} platform=${platform} error=${code}`);
       },
     });
+    outcomes[channel.id] = outcome;
     if (outcome.outcome === 'skipped') continue;
     attempted += 1;
     if (outcome.outcome === 'error') {
@@ -464,8 +654,8 @@ export async function runCheckLive(options = {}) {
     if (outcome.outcome === 'live') liveCount += 1;
   }
 
-  // If every checkable channel failed, keep the previous file instead of
-  // overwriting it with an empty result set.
+  // If every checkable channel failed, keep the previous files instead of
+  // overwriting them with an empty result set.
   if (attempted > 0 && failed === attempted) {
     log.error(
       `[check-live] all ${attempted} channel checks failed (live.json not written)`
@@ -473,37 +663,56 @@ export async function runCheckLive(options = {}) {
     return { ok: false, reason: 'all_failed', attempted };
   }
 
+  const runNow = now();
+  const skipped = channels.length - attempted;
+  let output = null;
+
   // Nothing auto-checkable (empty project, or only manual/uncheckable
   // platforms): keep live.json untouched so the scheduled workflow does not
-  // create a commit every 5 minutes just to bump updatedAt.
+  // create a commit every 5 minutes just to bump updatedAt. Manual live
+  // toggles are still announced to Discord below.
   if (attempted === 0) {
     log.info(
       `[check-live] no checkable channels (skipped=${channels.length}); live.json unchanged`
     );
-    return {
-      ok: true,
-      output: null,
-      attempted: 0,
-      failed: 0,
-      skipped: channels.length,
-      live: 0,
-      unchanged: true,
-    };
+  } else {
+    output = buildLiveOutput(results, runNow);
+    try {
+      await writeFileAtomic(outputPath, `${JSON.stringify(output, null, 2)}\n`);
+    } catch {
+      log.error('[check-live] write error=write_failed (live.json not updated)');
+      return { ok: false, reason: 'write' };
+    }
+    log.info(
+      `[check-live] updatedAt=${output.updatedAt} checked=${attempted} live=${liveCount} failed=${failed} skipped=${skipped}`
+    );
   }
 
-  const output = buildLiveOutput(results, now());
-  try {
-    await writeFileAtomic(outputPath, `${JSON.stringify(output, null, 2)}\n`);
-  } catch {
-    log.error('[check-live] write error=write_failed (live.json not updated)');
-    return { ok: false, reason: 'write' };
-  }
+  const notify = await notifyLiveTransitions({
+    channels,
+    outcomes,
+    statePath,
+    discordToken: normalizeDiscordToken(env.DISCORD_BOT_TOKEN),
+    discordChannelId:
+      typeof env.DISCORD_LIVE_CHANNEL_ID === 'string' ? env.DISCORD_LIVE_CHANNEL_ID.trim() : '',
+    roleId: typeof env.DISCORD_LIVE_ROLE_ID === 'string' ? env.DISCORD_LIVE_ROLE_ID.trim() : '',
+    now: runNow,
+    fetchImpl,
+    log,
+  });
 
-  const skipped = channels.length - attempted;
-  log.info(
-    `[check-live] updatedAt=${output.updatedAt} checked=${attempted} live=${liveCount} failed=${failed} skipped=${skipped}`
-  );
-  return { ok: true, output, attempted, failed, skipped, live: liveCount };
+  return {
+    ok: true,
+    output,
+    attempted,
+    failed,
+    skipped,
+    live: liveCount,
+    ...(attempted === 0 ? { unchanged: true } : {}),
+    notified: notify.notified,
+    notifyFailed: notify.notifyFailed,
+    stateChanged: notify.stateChanged,
+  };
 }
 
 const isMainModule =
@@ -514,6 +723,9 @@ if (isMainModule) {
   const outputPath = process.env.LIVE_OUTPUT_PATH
     ? path.resolve(process.env.LIVE_OUTPUT_PATH)
     : path.resolve(process.cwd(), LIVE_FILE_NAME);
-  const result = await runCheckLive({ outputPath });
+  const statePath = process.env.LIVE_STATE_PATH
+    ? path.resolve(process.env.LIVE_STATE_PATH)
+    : path.resolve(process.cwd(), LIVE_STATE_FILE_NAME);
+  const result = await runCheckLive({ outputPath, statePath });
   if (!result.ok) process.exitCode = 1;
 }
