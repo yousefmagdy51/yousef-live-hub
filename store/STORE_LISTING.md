@@ -11,7 +11,7 @@
 | الاسم الكامل | يوسف لايف هب — Yousef Live Hub |
 | الاسم المختصر (30 حرف) | Yousef Live Hub |
 | App ID / Package | `com.yousefmagdy.livehub` |
-| الإصدار | `2.2.0` (Android versionCode `3`، iOS build `3`) |
+| الإصدار | `2.2.1` (Android versionCode `4`، iOS build `4`) |
 | التصنيف | Entertainment / Social |
 | الموقع الرسمي | https://yousefmagdy51.github.io/yousef-live-hub/ |
 | سياسة الخصوصية | https://yousefmagdy51.github.io/yousef-live-hub/privacy.html |

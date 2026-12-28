@@ -4,6 +4,8 @@
 
 ## الحالة الحالية (الإصدار 2.2 — منشور ويعمل)
 
+> **جديد في 2.2.1:** دعم عرض قناة الواتساب بأيقونة ولون WhatsApp تلقائيًا عند حفظها كـ `other` (رابط `wa.me` أو `whatsapp.com/channel/...`)، وتأكيد دعم أكثر من قناة TikTok في نفس الوقت (كل قناة بحالة لايف مستقلة)، مع تحديث خيار المنصة في فورم الأدمن إلى «أخرى (واتساب / ديسكورد)».
+
 > **جديد في 2.2:** إعادة تصميم الصفحة الرئيسية بستايل تطبيق الموبايل (هيدر دائري + أزرار عائمة + شريط خروج + بانر حالة لايف أخضر + بطاقات قنوات زجاجية بألوان المنصات + شريط تنقل سفلي عائم: الرئيسية/حسابي/إحصائيات للأدمن فقط)، مع الحفاظ على كل الوظائف والاختبارات، ورفع الإصدار إلى `2.2.0` في كل الأغلفة.
 
 > **جديد في 2.1:** هوية بصرية كاملة (أيقونات Adaptive لـ Android، أيقونة App Store، شاشات بداية للوضع الداكن) مولّدة بسكربت `npm run assets:generate`، صفحة **شروط الاستخدام** (`terms.html`) مربوطة من التطبيق وسياسة الخصوصية، تحديث نصوص الخصوصية لتطابق الوضع الحالي، دعم PWA أقوى (لقطات شاشة في المانيفست + وسوم iOS)، وحزمة متاجر جاهزة في `store/` (نصوص Play/App Store، صور، ولقطات شاشة) مع رفع الإصدار إلى `2.1.0` في كل الأغلفة.
@@ -159,7 +161,7 @@ npm run tauri:build      # يبني تطبيق Windows (EXE/MSI) في src-tauri/
 - **Firebase Auth على الموبايل:** سجّل الدخول بالإيميل/الباسورد يشتغل مباشرة. دخول Google داخل WebView على iOS/Android قد يحتاج إضافة Capacitor plugin مثل `@capacitor-firebase/authentication` أو `@capacitor/browser` لتفادي حظر النوافذ المنبثقة (يحتاج أيضًا `google-services.json` و`GoogleService-Info.plist`).
 - **نطاقات Firebase Authorized domains:** أضف `localhost` لو مش موجود (لـ Capacitor Android) وإن لزم أضف النطاق المخصص.
 - **تحديث الأصول:** بعد أي تعديل في ملفات الويب شغّل `npm run cap:sync` قبل بناء Android/iOS، و`npm run tauri:build` لسطح المكتب. بعد أي تعديل في الهوية البصرية شغّل `npm run assets:generate` (يولّد أيضًا `assets/` و`store/` ويحدّث أيقونات Android/iOS وشاشات البداية).
-- **إصدارات التطبيقات:** الإصدار الحالي `2.2.0` في `package.json` و`src-tauri/tauri.conf.json` و`src-tauri/Cargo.toml` (و`Cargo.lock` بعد البناء) و`android/app/build.gradle` (`versionName "2.2.0"` / `versionCode 3`) و`ios/App/App.xcodeproj/project.pbxproj` (`MARKETING_VERSION = 2.2.0` / `CURRENT_PROJECT_VERSION = 3`). ارفع `CACHE_VERSION` في `sw.js` مع كل إصدار ويب جديد.
+- **إصدارات التطبيقات:** الإصدار الحالي `2.2.1` في `package.json` و`src-tauri/tauri.conf.json` و`src-tauri/Cargo.toml` (و`Cargo.lock` بعد البناء) و`android/app/build.gradle` (`versionName "2.2.1"` / `versionCode 4`) و`ios/App/App.xcodeproj/project.pbxproj` (`MARKETING_VERSION = 2.2.1` / `CURRENT_PROJECT_VERSION = 4`). ارفع `CACHE_VERSION` في `sw.js` مع كل إصدار ويب جديد.
 - **التوقيع:** مثبّتات Windows الحالية غير موقّعة (تحذير SmartScreen متوقع). Android يحتاج keystore خاص بك، وiOS يحتاج فريق Apple Developer.
 
 ## 11. تثبيت PWA على الأجهزة
@@ -181,7 +183,7 @@ npm run tauri:build      # يبني تطبيق Windows (EXE/MSI) في src-tauri/
 - صفحة شروط الاستخدام + تحديث سياسة الخصوصية + ربطهما في التطبيق.
 - نصوص النشر واستبيانات Data Safety / App Privacy في [store/STORE_LISTING.md](store/STORE_LISTING.md).
 - الصفحة الرئيسية الجديدة (2.2) مع شريط التنقل السفلي وبطاقات القنوات المطوّرة (وتظهر الديسكورد بأيقونتها ولونها البنفسجي)، مع اختبارات e2e إضافية لشريط التنقل وصلاحيات الأدمن.
-- اختبارات الوحدة وPlaywright (بما فيها صفحة الشروط والوضع الفاتح/الداكن وشريط التنقل) ناجحة، وبناء Tauri 2.2.0 ينتج MSI + NSIS.
+- اختبارات الوحدة وPlaywright (بما فيها صفحة الشروط والوضع الفاتح/الداكن وشريط التنقل) ناجحة، وبناء Tauri 2.2.1 ينتج MSI + NSIS.
 
 ### متبقٍ (يتطلب حساب أو جهازًا من عندك)
 

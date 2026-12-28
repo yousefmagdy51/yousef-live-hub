@@ -1029,6 +1029,7 @@ h3[tabindex='-1']:focus {
 .channel-card[data-platform='facebook'] { --pc: #3b82f6; --pc-bg: linear-gradient(135deg, #60a5fa, #2563eb); }
 .channel-card[data-platform='instagram'] { --pc: #ec4899; --pc-bg: linear-gradient(135deg, #f59e0b, #ec4899 48%, #8b5cf6); }
 .channel-card[data-platform='discord'] { --pc: #8b5cf6; --pc-bg: linear-gradient(135deg, #9b7bff, #6d28d9); }
+.channel-card[data-platform='whatsapp'] { --pc: #25d366; --pc-bg: linear-gradient(135deg, #4ade80, #128c7e); }
 
 .channel-card > :not(.card-watermark) {
   position: relative;
@@ -1104,6 +1105,9 @@ h3[tabindex='-1']:focus {
 .channel-card[data-platform='tiktok'] .platform-tag { color: #22d3ee; border-color: rgba(34, 211, 238, 0.3); }
 .channel-card[data-platform='facebook'] .platform-tag { color: #60a5fa; border-color: rgba(96, 165, 250, 0.3); }
 .channel-card[data-platform='instagram'] .platform-tag { color: #f472b6; border-color: rgba(244, 114, 182, 0.3); }
+.channel-card[data-platform='discord'] .platform-tag { color: #a78bfa; border-color: rgba(167, 139, 250, 0.3); }
+.channel-card[data-platform='whatsapp'] .platform-tag { color: #4ade80; border-color: rgba(74, 222, 128, 0.3); }
+[data-theme='light'] .channel-card[data-platform='whatsapp'] .platform-tag { color: #15803d; border-color: rgba(21, 128, 61, 0.35); }
 
 .platform-icon {
   grid-area: icon;

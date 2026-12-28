@@ -178,6 +178,65 @@ test('login screen comes first, guests see no channels, and login shows them', a
   await expect(page.locator('.site-footer a[href="privacy.html"]')).toBeVisible();
 });
 
+test('a second TikTok channel and a WhatsApp link are supported alongside existing channels', async ({ page }) => {
+  const SECOND_TIKTOK = {
+    id: 'ch-tiktok-2',
+    name: 'قناة تيك توك التانية',
+    platform: 'tiktok',
+    url: 'https://www.tiktok.com/@yousef2',
+    order: 4,
+  };
+  const WHATSAPP_CHANNEL = {
+    id: 'ch-whatsapp',
+    name: 'جروب واتساب',
+    platform: 'other',
+    url: 'https://wa.me/201000000000',
+    order: 5,
+  };
+  const PLAIN_OTHER = {
+    id: 'ch-other',
+    name: 'موقع شخصي',
+    platform: 'other',
+    url: 'https://example.com/yousef',
+    order: 6,
+  };
+  await setupApp(page, {
+    seed: {
+      users: [USER],
+      channels: [MANUAL_TIKTOK, SECOND_TIKTOK, WHATSAPP_CHANNEL, PLAIN_OTHER],
+    },
+  });
+  await page.goto('/');
+
+  // The public landing preview uses the same platform labels.
+  const publicCards = page.locator('#public-channels-list .channel-card');
+  await expect(publicCards).toHaveCount(4);
+  await expect(publicCards.nth(2).locator('.platform-tag')).toHaveText('WhatsApp');
+
+  await loginAs(page, USER);
+  const cards = page.locator('#channels-list .channel-card');
+  await expect(cards).toHaveCount(4);
+
+  // Two separate TikTok channels can coexist, each with its own live state.
+  const tiktokCards = cards.filter({ has: page.locator('.platform-tag', { hasText: 'TikTok' }) });
+  await expect(tiktokCards).toHaveCount(2);
+  await expect(tiktokCards.locator('.channel-name')).toHaveText([MANUAL_TIKTOK.name, SECOND_TIKTOK.name]);
+  await expect(tiktokCards.nth(0)).toHaveClass(/is-live/);
+  await expect(tiktokCards.nth(1)).not.toHaveClass(/is-live/);
+
+  // WhatsApp saved under "other" gets the WhatsApp label, color token and icon.
+  const whatsapp = cards.filter({ hasText: WHATSAPP_CHANNEL.name });
+  await expect(whatsapp).toHaveAttribute('data-platform', 'whatsapp');
+  await expect(whatsapp).toHaveAttribute('href', WHATSAPP_CHANNEL.url);
+  await expect(whatsapp.locator('.platform-tag')).toHaveText('WhatsApp');
+  await expect(whatsapp.locator('.platform-icon svg')).toHaveCount(1);
+
+  // Any other "other" channel keeps the generic label.
+  const other = cards.filter({ hasText: PLAIN_OTHER.name });
+  await expect(other).toHaveAttribute('data-platform', 'other');
+  await expect(other.locator('.platform-tag')).toHaveText('أخرى');
+});
+
 test('switching to register creates an account and shows the verification notice', async ({ page }) => {
   await setupApp(page, { seed: { users: [USER] } });
   await page.goto('/');
