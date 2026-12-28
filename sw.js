@@ -1,0 +1,105 @@
+// Service Worker for Yousef Live Hub (FR-PWA).
+// Caches only the static app shell. It NEVER caches live.json or Firebase
+// requests (those are cross-origin and bypass the worker entirely).
+// Bump CACHE_VERSION when releasing a new app shell.
+
+const CACHE_VERSION = 'v1.0.0';
+const CACHE_PREFIX = 'ylh-static-';
+const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
+
+// Everything the app needs to boot, including the shared ES modules.
+const APP_SHELL = [
+  './',
+  './index.html',
+  './style.css',
+  './app.js',
+  './config.js',
+  './manifest.json',
+  './privacy.html',
+  './scripts/lib/validate.mjs',
+  './scripts/lib/merge.mjs',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(CACHE_NAME);
+      // cache: 'reload' bypasses the HTTP cache so a new SW gets fresh files.
+      await cache.addAll(APP_SHELL.map((url) => new Request(url, { cache: 'reload' })));
+      // Activate the new worker immediately; the next refresh uses it.
+      await self.skipWaiting();
+    })()
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(
+        keys
+          .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+          .map((key) => caches.delete(key))
+      );
+      await self.clients.claim();
+    })()
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+
+  // Never touch cross-origin traffic: Firebase Auth, Firestore, gstatic SDK.
+  if (url.origin !== self.location.origin) return;
+
+  // live.json is network-only and must never be stored in the Cache Storage.
+  if (url.pathname.endsWith('/live.json')) return;
+
+  if (request.mode === 'navigate') {
+    event.respondWith(networkFirst(request, true));
+    return;
+  }
+
+  event.respondWith(networkFirst(request, false));
+});
+
+// Network-first keeps the app fresh when online (one refresh shows new code),
+// and falls back to the cached shell when offline.
+async function networkFirst(request, isNavigation) {
+  const cache = await caches.open(CACHE_NAME);
+  try {
+    const response = await fetch(request);
+    if (response && response.ok) {
+      try {
+        await cache.put(request, response.clone());
+      } catch {
+        // Cache quota or unsupported request: the network response still wins.
+      }
+    }
+    return response;
+  } catch {
+    const cached = await cache.match(request, { ignoreSearch: !isNavigation });
+    if (cached) return cached;
+
+    if (isNavigation) {
+      const url = new URL(request.url);
+      const fallback = url.pathname.endsWith('/privacy.html')
+        ? './privacy.html'
+        : './index.html';
+      const page = await cache.match(fallback);
+      if (page) return page;
+    }
+
+    return new Response('أنت أوفلاين', {
+      status: 503,
+      statusText: 'Offline',
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    });
+  }
+}

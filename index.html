@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://*.gstatic.com https://apis.google.com https://accounts.google.com; style-src 'self'; img-src 'self' data: https://*.googleusercontent.com https://www.gstatic.com; font-src 'self'; connect-src 'self' https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.firebaseapp.com https://*.firebaseio.com wss://*.firebaseio.com https://apis.google.com https://accounts.google.com; frame-src https://*.firebaseapp.com https://accounts.google.com https://apis.google.com https://www.google.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="description" content="يوسف لايف هب - كل قنواتك وحالة اللايف في مكان واحد">
+  <meta name="theme-color" content="#070b14">
+  <title>يوسف لايف هب</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">تخطَّ إلى المحتوى</a>
+
+  <!-- Offline banner is shown whenever the browser reports no network -->
+  <div id="offline-banner" class="offline-banner" role="status" hidden>أنت أوفلاين</div>
+
+  <!-- Loading state while Firebase auth resolves -->
+  <div id="loading-screen" class="loading-screen" role="status" aria-live="polite">
+    <span class="spinner" aria-hidden="true"></span>
+    <p>جاري التحميل…</p>
+  </div>
+
+  <noscript>
+    <div class="container">
+      <p class="notice notice-error">لازم تفعّل JavaScript في المتصفح عشان البرنامج يشتغل.</p>
+    </div>
+  </noscript>
+
+  <!-- ===================== Authentication screen ===================== -->
+  <section id="auth-screen" class="screen auth-screen" aria-labelledby="auth-brand-title" hidden>
+    <div class="auth-card">
+      <div class="auth-brand">
+        <span class="brand-mark brand-mark-lg" aria-hidden="true">
+          <svg viewBox="0 0 32 32" focusable="false" aria-hidden="true">
+            <path d="M11 8.5v15l12.5-7.5z" fill="currentColor"/>
+            <circle cx="25" cy="7.5" r="2.9" fill="#ff6b81" stroke="#ffffff" stroke-width="1.3"/>
+          </svg>
+        </span>
+        <h1 id="auth-brand-title" class="auth-title">يوسف لايف هب</h1>
+        <p class="auth-tagline">كل قنواتك وحالة اللايف في مكان واحد</p>
+      </div>
+
+      <div id="auth-tabs" class="auth-tabs" role="tablist" aria-label="اختيار طريقة الدخول">
+        <button id="tab-login" class="auth-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="login-form">تسجيل الدخول</button>
+        <button id="tab-register" class="auth-tab" type="button" role="tab" aria-selected="false" aria-controls="register-form">إنشاء حساب</button>
+      </div>
+
+      <!-- Login form -->
+      <form id="login-form" class="auth-form" novalidate>
+        <div class="field">
+          <label for="login-email">الإيميل</label>
+          <input id="login-email" name="email" type="email" inputmode="email" autocomplete="email" dir="ltr" placeholder="name@example.com" required>
+        </div>
+        <div class="field">
+          <label for="login-password">الباسورد</label>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" dir="ltr" required>
+        </div>
+        <p id="login-message" class="form-message" role="alert" hidden></p>
+        <button id="login-submit" class="btn btn-primary btn-block" type="submit">تسجيل الدخول</button>
+        <button id="forgot-link" class="link-btn" type="button">نسيت الباسورد؟</button>
+      </form>
+
+      <!-- Registration form -->
+      <form id="register-form" class="auth-form" novalidate hidden>
+        <div class="field">
+          <label for="register-email">الإيميل</label>
+          <input id="register-email" name="email" type="email" inputmode="email" autocomplete="email" dir="ltr" placeholder="name@example.com" required>
+        </div>
+        <div class="field">
+          <label for="register-password">الباسورد</label>
+          <input id="register-password" name="password" type="password" autocomplete="new-password" dir="ltr" minlength="8" required>
+          <p class="field-hint">الباسورد لازم يكون 8 حروف على الأقل</p>
+        </div>
+        <p id="register-message" class="form-message" role="alert" hidden></p>
+        <button id="register-submit" class="btn btn-primary btn-block" type="submit">إنشاء حساب</button>
+      </form>
+
+      <!-- Forgot password form -->
+      <form id="forgot-form" class="auth-form" novalidate hidden>
+        <p class="form-intro">اكتب إيميلك وهنبعتلك لينك لإعادة تعيين الباسورد.</p>
+        <div class="field">
+          <label for="forgot-email">الإيميل</label>
+          <input id="forgot-email" name="email" type="email" inputmode="email" autocomplete="email" dir="ltr" placeholder="name@example.com" required>
+        </div>
+        <p id="forgot-message" class="form-message" role="status" hidden></p>
+        <button id="forgot-submit" class="btn btn-primary btn-block" type="submit">ابعت لينك الاسترجاع</button>
+        <button id="forgot-back" class="link-btn" type="button">رجوع لتسجيل الدخول</button>
+      </form>
+
+      <!-- Google sign-in is hidden while the forgot-password form is open -->
+      <div id="auth-divider" class="auth-divider"><span>أو</span></div>
+      <button id="google-btn" class="btn btn-google btn-block" type="button">
+        <span class="google-g" aria-hidden="true">G</span>
+        الدخول بحساب Google
+      </button>
+      <p id="auth-global-message" class="form-message" role="alert" hidden></p>
+    </div>
+  </section>
+
+  <!-- ===================== Home screen ===================== -->
+  <section id="home-screen" class="screen" aria-label="الصفحة الرئيسية" hidden>
+    <header class="topbar">
+      <div class="topbar-inner container-wide">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" focusable="false" aria-hidden="true">
+              <path d="M11 8.5v15l12.5-7.5z" fill="currentColor"/>
+              <circle cx="25" cy="7.5" r="2.9" fill="#ff6b81" stroke="#ffffff" stroke-width="1.3"/>
+            </svg>
+          </span>
+          <div class="brand-text">
+            <h1 class="brand-name">يوسف لايف هب</h1>
+            <p id="home-user-email" class="brand-sub" dir="ltr"></p>
+          </div>
+        </div>
+        <nav class="topbar-actions" aria-label="أزرار الحساب">
+          <button id="refresh-live-btn" class="btn btn-ghost" type="button" aria-label="تحديث حالة اللايف"><span aria-hidden="true">↻</span> تحديث</button>
+          <button id="admin-open-btn" class="btn btn-ghost btn-admin" type="button" hidden>لوحة التحكم</button>
+          <button id="logout-btn" class="btn btn-ghost" type="button">تسجيل الخروج</button>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content" class="container home-main" tabindex="-1">
+      <div id="verify-notice" class="notice notice-warn" hidden>إيميلك لسه مش متأكد. افتح اللينك اللي بعتناه على بريدك عشان تفعّله.</div>
+      <p id="live-status-line" class="live-status-line" hidden></p>
+      <div id="live-unavailable" class="notice notice-info" hidden>حالة اللايف التلقائية مش متاحة دلوقتي</div>
+
+      <section id="live-section" class="home-section" aria-labelledby="live-heading" hidden>
+        <h2 id="live-heading" class="section-title section-title-live">
+          <span class="live-dot" aria-hidden="true"></span> لايف دلوقتي
+        </h2>
+        <div id="live-list" class="channel-grid"></div>
+      </section>
+
+      <section class="home-section" aria-labelledby="channels-heading">
+        <h2 id="channels-heading" class="section-title">كل القنوات</h2>
+        <p id="channels-loading" class="muted">جاري تحميل القنوات…</p>
+        <div id="channels-error" class="notice notice-error" hidden>
+          <p>مش قادر أحمّل القنوات، جرب تاني</p>
+          <button id="retry-channels-btn" class="btn btn-secondary" type="button">إعادة المحاولة</button>
+        </div>
+        <p id="channels-empty" class="empty-state" hidden>مفيش قنوات لسه</p>
+        <div id="channels-list" class="channel-grid"></div>
+      </section>
+
+      <section class="account-zone" aria-labelledby="account-heading">
+        <h2 id="account-heading" class="section-title section-title-small">إدارة الحساب</h2>
+        <button id="delete-account-btn" class="btn btn-danger-ghost" type="button">حذف حسابي</button>
+      </section>
+    </main>
+  </section>
+
+  <!-- ===================== Admin screen ===================== -->
+  <section id="admin-screen" class="screen" aria-label="لوحة التحكم" hidden>
+    <header class="topbar">
+      <div class="topbar-inner container-wide">
+        <div class="brand">
+          <span class="brand-mark brand-mark-sm" aria-hidden="true">
+            <svg viewBox="0 0 32 32" focusable="false" aria-hidden="true">
+              <path d="M11 8.5v15l12.5-7.5z" fill="currentColor"/>
+              <circle cx="25" cy="7.5" r="2.9" fill="#ff6b81" stroke="#ffffff" stroke-width="1.3"/>
+            </svg>
+          </span>
+          <h1 id="admin-title" class="brand-name">لوحة التحكم</h1>
+        </div>
+        <nav class="topbar-actions" aria-label="أزرار لوحة التحكم">
+          <button id="admin-back-btn" class="btn btn-ghost" type="button">الرجوع للرئيسية</button>
+          <button id="admin-logout-btn" class="btn btn-ghost" type="button">تسجيل الخروج</button>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container-wide admin-layout" id="admin-main">
+      <section class="panel" aria-labelledby="channel-form-title">
+        <h2 id="channel-form-title" class="panel-title">إضافة قناة جديدة</h2>
+        <form id="channel-form" novalidate>
+          <div class="form-grid">
+            <div class="field">
+              <label for="channel-name">اسم القناة</label>
+              <input id="channel-name" name="name" type="text" maxlength="80" autocomplete="off" required aria-describedby="err-channel-name">
+              <p class="field-error" id="err-channel-name" data-error-for="name" hidden></p>
+            </div>
+            <div class="field">
+              <label for="channel-platform">المنصة</label>
+              <select id="channel-platform" name="platform" required aria-describedby="err-channel-platform">
+                <option value="">اختار المنصة</option>
+                <option value="youtube">YouTube</option>
+                <option value="twitch">Twitch</option>
+                <option value="kick">Kick</option>
+                <option value="tiktok">TikTok</option>
+                <option value="facebook">Facebook</option>
+                <option value="instagram">Instagram</option>
+                <option value="other">أخرى</option>
+              </select>
+              <p class="field-error" id="err-channel-platform" data-error-for="platform" hidden></p>
+            </div>
+            <div class="field field-wide">
+              <label for="channel-url">رابط القناة</label>
+              <input id="channel-url" name="url" type="url" inputmode="url" dir="ltr" autocomplete="off" placeholder="https://www.youtube.com/@example" required aria-describedby="err-channel-url">
+              <p class="field-error" id="err-channel-url" data-error-for="url" hidden></p>
+            </div>
+            <div class="field">
+              <label for="channel-youtube-id">YouTube Channel ID <span class="optional">(اختياري)</span></label>
+              <input id="channel-youtube-id" name="youtubeChannelId" type="text" dir="ltr" autocomplete="off" placeholder="UC..." aria-describedby="err-channel-youtube-id">
+              <p class="field-error" id="err-channel-youtube-id" data-error-for="youtubeChannelId" hidden></p>
+            </div>
+            <div class="field">
+              <label for="channel-twitch-login">Twitch login <span class="optional">(اختياري)</span></label>
+              <input id="channel-twitch-login" name="twitchLogin" type="text" dir="ltr" autocomplete="off" placeholder="channel_name" aria-describedby="err-channel-twitch-login">
+              <p class="field-error" id="err-channel-twitch-login" data-error-for="twitchLogin" hidden></p>
+            </div>
+            <div class="field">
+              <label for="channel-kick-slug">Kick slug <span class="optional">(اختياري)</span></label>
+              <input id="channel-kick-slug" name="kickSlug" type="text" dir="ltr" autocomplete="off" placeholder="channel-slug" aria-describedby="err-channel-kick-slug">
+              <p class="field-error" id="err-channel-kick-slug" data-error-for="kickSlug" hidden></p>
+            </div>
+            <div class="field">
+              <label for="channel-order">الترتيب <span class="optional">(من 0 لـ 999)</span></label>
+              <input id="channel-order" name="order" type="number" inputmode="numeric" min="0" max="999" step="1" placeholder="0" required aria-describedby="err-channel-order">
+              <p class="field-error" id="err-channel-order" data-error-for="order" hidden></p>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button id="channel-submit" class="btn btn-primary" type="submit">إضافة القناة</button>
+            <button id="channel-cancel-edit" class="btn btn-ghost" type="button" hidden>إلغاء التعديل</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel" aria-labelledby="admin-list-title">
+        <h2 id="admin-list-title" class="panel-title">القنوات الحالية</h2>
+        <p id="admin-loading" class="muted" hidden>جاري تحميل القنوات…</p>
+        <div id="admin-channels-error" class="notice notice-error" hidden>
+          <p>مش قادر أحمّل القنوات، جرب تاني</p>
+          <button id="admin-retry-channels-btn" class="btn btn-secondary" type="button">إعادة المحاولة</button>
+        </div>
+        <p id="admin-empty" class="empty-state" hidden>مفيش قنوات لسه</p>
+        <ul id="admin-channels-list" class="admin-list"></ul>
+      </section>
+    </main>
+  </section>
+
+  <!-- Privacy link is part of the shared footer, visible on every screen -->
+  <footer class="site-footer">
+    <div class="container-wide footer-inner">
+      <span>© 2026 Yousef Live Hub</span>
+      <a href="privacy.html">سياسة الخصوصية</a>
+    </div>
+  </footer>
+
+  <!-- Toast messages for admin operations and auth notices -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

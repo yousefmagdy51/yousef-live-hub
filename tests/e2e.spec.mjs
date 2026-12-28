@@ -1,0 +1,836 @@
+// End-to-end tests for Yousef Live Hub (section 12.2).
+// The tests run against the static server with:
+//   - an in-browser fake Firebase backend injected before page scripts run
+//     (tests/fake-backend.mjs), so no real project or network is needed;
+//   - a routed live.json whose payload each test controls.
+import { test, expect } from '@playwright/test';
+import { installFakeBackend } from './fake-backend.mjs';
+
+const DB_KEY = '__ylh_fake_backend_v1';
+
+const USER = {
+  uid: 'user-1',
+  email: 'viewer@example.com',
+  password: 'password123',
+  emailVerified: true,
+};
+
+const ADMIN = {
+  uid: 'admin-1',
+  email: 'admin@example.com',
+  password: 'adminpass123',
+  emailVerified: true,
+  admin: true,
+};
+
+const UNVERIFIED_ADMIN = {
+  uid: 'admin-2',
+  email: 'newadmin@example.com',
+  password: 'adminpass123',
+  emailVerified: false,
+  admin: true,
+};
+
+const GOOGLE_USER = {
+  uid: 'google-1',
+  email: 'google.user@example.com',
+  emailVerified: true,
+  displayName: 'Google User',
+};
+
+const YT_CHANNEL = {
+  id: 'ch-youtube',
+  name: 'قناة اليوتيوب',
+  platform: 'youtube',
+  url: 'https://www.youtube.com/@yousef',
+  youtubeChannelId: `UC${'a'.repeat(22)}`,
+  order: 1,
+};
+
+const TWITCH_CHANNEL = {
+  id: 'ch-twitch',
+  name: 'قناة تويتش',
+  platform: 'twitch',
+  url: 'https://www.twitch.tv/yousef_live',
+  twitchLogin: 'yousef_live',
+  order: 2,
+};
+
+const MANUAL_TIKTOK = {
+  id: 'ch-manual',
+  name: 'قناة تيك توك',
+  platform: 'tiktok',
+  url: 'https://www.tiktok.com/@yousef',
+  order: 3,
+  manualLive: true,
+};
+
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+const MINUTE_MS = 60 * 1000;
+const freshIso = (offsetMs = 0) => new Date(Date.now() - offsetMs).toISOString();
+const emptyLive = () => ({ updatedAt: freshIso(), channels: {} });
+
+/**
+ * Inject the fake backend and intercept live.json for this page.
+ * Returns a controller to swap the live.json payload (null = HTTP 503).
+ */
+async function setupApp(page, { seed = {}, live = emptyLive() } = {}) {
+  await page.addInitScript(installFakeBackend, seed);
+  let payload = live;
+  await page.route('**/live.json*', async (route) => {
+    if (payload === null) {
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'unavailable' }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(payload),
+    });
+  });
+  return {
+    setLive(next) {
+      payload = next;
+    },
+  };
+}
+
+function readDb(page) {
+  return page.evaluate((key) => JSON.parse(window.localStorage.getItem(key)), DB_KEY);
+}
+
+async function fillLogin(page, email, password) {
+  await page.locator('#login-email').fill(email);
+  await page.locator('#login-password').fill(password);
+  await page.locator('#login-submit').click();
+}
+
+async function loginAs(page, user) {
+  await expect(page.locator('#auth-screen')).toBeVisible();
+  await fillLogin(page, user.email, user.password);
+  await expect(page.locator('#home-screen')).toBeVisible();
+}
+
+async function logout(page) {
+  await page.locator('#logout-btn').click();
+  await expect(page.locator('#auth-screen')).toBeVisible();
+}
+
+// ---------------------------------------------------------------------------
+// Authentication
+// ---------------------------------------------------------------------------
+
+test('login screen comes first, guests see no channels, and login shows them', async ({ page }) => {
+  await setupApp(page, { seed: { users: [USER], channels: [TWITCH_CHANNEL, YT_CHANNEL] } });
+  await page.goto('/');
+
+  await expect(page.locator('#auth-screen')).toBeVisible();
+  await expect(page.locator('#home-screen')).toBeHidden();
+  await expect(page.locator('#admin-screen')).toBeHidden();
+  await expect(page.locator('#loading-screen')).toBeHidden();
+  await expect(page.locator('#login-form')).toBeVisible();
+  await expect(page.locator('#register-form')).toBeHidden();
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+
+  // Guests never receive channel data: no channel card exists before login.
+  await expect(page.locator('.channel-card')).toHaveCount(0);
+  await expect(page.locator('#channels-list')).toBeHidden();
+
+  await loginAs(page, USER);
+  await expect(page.locator('#auth-screen')).toBeHidden();
+  await expect(page.locator('#home-user-email')).toHaveText(USER.email);
+  await expect(page.locator('#verify-notice')).toBeHidden();
+  await expect(page.locator('#admin-open-btn')).toBeHidden();
+
+  // Channels are sorted by order (youtube = 1, twitch = 2).
+  const cards = page.locator('#channels-list .channel-card');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.locator('.channel-name')).toHaveText([YT_CHANNEL.name, TWITCH_CHANNEL.name]);
+
+  const first = cards.nth(0);
+  await expect(first).toHaveAttribute('href', YT_CHANNEL.url);
+  await expect(first).toHaveAttribute('target', '_blank');
+  await expect(first).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(first.locator('.platform-tag')).toHaveText('YouTube');
+  await expect(first.locator('.live-badge')).toHaveCount(0);
+  await expect(cards.nth(1)).toHaveAttribute('href', TWITCH_CHANNEL.url);
+  await expect(cards.nth(1).locator('.platform-tag')).toHaveText('Twitch');
+
+  // No channel is live, so the live section stays hidden.
+  await expect(page.locator('#live-section')).toBeHidden();
+  await expect(page.locator('#live-unavailable')).toBeHidden();
+  await expect(page.locator('#live-status-line')).toBeVisible();
+  await expect(page.locator('#live-status-line')).toContainText('آخر تحديث لحالة اللايف: دلوقتي');
+
+  // The privacy link is visible in the shared footer.
+  await expect(page.locator('.site-footer a[href="privacy.html"]')).toBeVisible();
+});
+
+test('switching to register creates an account and shows the verification notice', async ({ page }) => {
+  await setupApp(page, { seed: { users: [USER] } });
+  await page.goto('/');
+  await expect(page.locator('#auth-screen')).toBeVisible();
+
+  // Switch login -> register.
+  await page.locator('#tab-register').click();
+  await expect(page.locator('#register-form')).toBeVisible();
+  await expect(page.locator('#login-form')).toBeHidden();
+  await expect(page.locator('#tab-register')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#tab-login')).toHaveAttribute('aria-selected', 'false');
+
+  // A short password is rejected client-side (minimum 8 characters).
+  await page.locator('#register-email').fill('new.user@example.com');
+  await page.locator('#register-password').fill('short');
+  await page.locator('#register-submit').click();
+  await expect(page.locator('#register-message')).toBeVisible();
+  await expect(page.locator('#register-message')).toContainText('8 حروف');
+  await expect(page.locator('#auth-screen')).toBeVisible();
+
+  // An already registered email shows the Arabic Firebase error.
+  await page.locator('#register-email').fill(USER.email);
+  await page.locator('#register-password').fill('password123');
+  await page.locator('#register-submit').click();
+  await expect(page.locator('#register-message')).toHaveText('الإيميل ده مستخدم قبل كده');
+  await expect(page.locator('#auth-screen')).toBeVisible();
+
+  // A valid registration signs the user in and shows the verification notice.
+  await page.locator('#register-email').fill('new.user@example.com');
+  await page.locator('#register-password').fill('password123');
+  await page.locator('#register-submit').click();
+  await expect(page.locator('#home-screen')).toBeVisible();
+  await expect(page.locator('#home-user-email')).toHaveText('new.user@example.com');
+  await expect(page.locator('#verify-notice')).toBeVisible();
+  await expect(page.locator('#verify-notice')).toContainText('إيميلك لسه مش متأكد');
+  await expect(page.locator('#admin-open-btn')).toBeHidden();
+  await expect(page.locator('#channels-empty')).toBeVisible();
+  await expect(page.locator('#channels-empty')).toHaveText('مفيش قنوات لسه');
+
+  const db = await readDb(page);
+  expect(db.verificationEmails).toBe(1);
+  expect(db.users.some((u) => u.email === 'new.user@example.com' && u.emailVerified === false)).toBe(true);
+  expect(db.sessionUid).not.toBe(USER.uid);
+
+  // Logout returns to the login tab; switching tabs back works.
+  await logout(page);
+  await expect(page.locator('#login-form')).toBeVisible();
+  await page.locator('#tab-register').click();
+  await expect(page.locator('#register-form')).toBeVisible();
+  await page.locator('#tab-login').click();
+  await expect(page.locator('#login-form')).toBeVisible();
+  await expect(page.locator('#register-form')).toBeHidden();
+});
+
+test('wrong credentials show an Arabic error and stay on the login screen', async ({ page }) => {
+  await setupApp(page, { seed: { users: [USER] } });
+  await page.goto('/');
+
+  // Client-side email format check.
+  await page.locator('#login-email').fill('not-an-email');
+  await page.locator('#login-password').fill('whatever');
+  await page.locator('#login-submit').click();
+  await expect(page.locator('#login-message')).toHaveText('اكتب إيميل صحيح');
+
+  // Wrong password for a real account.
+  await fillLogin(page, USER.email, 'wrong-password');
+  await expect(page.locator('#login-message')).toHaveText('الإيميل أو الباسورد غلط');
+  await expect(page.locator('#auth-screen')).toBeVisible();
+  await expect(page.locator('#home-screen')).toBeHidden();
+
+  // Unknown account gets the exact same message (no account enumeration).
+  await fillLogin(page, 'ghost@example.com', 'password123');
+  await expect(page.locator('#login-message')).toHaveText('الإيميل أو الباسورد غلط');
+  await expect(page.locator('#auth-screen')).toBeVisible();
+});
+
+test('forgot password shows the same neutral confirmation for known and unknown emails', async ({ page }) => {
+  await setupApp(page, { seed: { users: [USER] } });
+  await page.goto('/');
+
+  await page.locator('#forgot-link').click();
+  await expect(page.locator('#forgot-form')).toBeVisible();
+  await expect(page.locator('#login-form')).toBeHidden();
+  await expect(page.locator('#auth-tabs')).toBeHidden();
+  await expect(page.locator('#google-btn')).toBeHidden();
+  await expect(page.locator('#auth-divider')).toBeHidden();
+
+  const neutralMessage = 'لو الإيميل ده مسجل عندنا، هيوصلك عليه لينك إعادة تعيين الباسورد.';
+
+  await page.locator('#forgot-email').fill(USER.email);
+  await page.locator('#forgot-submit').click();
+  await expect(page.locator('#forgot-message')).toHaveText(neutralMessage);
+  await expect(page.locator('#forgot-message')).toHaveClass(/is-success/);
+
+  await page.locator('#forgot-email').fill('unknown@example.com');
+  await page.locator('#forgot-submit').click();
+  await expect(page.locator('#forgot-message')).toHaveText(neutralMessage);
+
+  // Both requests reached the backend, so the message is genuinely identical.
+  await expect
+    .poll(async () => (await readDb(page)).resetRequests)
+    .toBe(2);
+  const db = await readDb(page);
+  expect(db.resetEmails).toEqual([USER.email, 'unknown@example.com']);
+
+  await page.locator('#forgot-back').click();
+  await expect(page.locator('#login-form')).toBeVisible();
+  await expect(page.locator('#auth-tabs')).toBeVisible();
+  await expect(page.locator('#google-btn')).toBeVisible();
+  await expect(page.locator('#auth-divider')).toBeVisible();
+});
+
+// ---------------------------------------------------------------------------
+// Live status rule
+// ---------------------------------------------------------------------------
+
+test('live section follows the live rule: fresh auto, URL fallback, stale ignored', async ({ page }) => {
+  const live = await setupApp(page, {
+    seed: { users: [USER], channels: [YT_CHANNEL, TWITCH_CHANNEL] },
+    live: {
+      updatedAt: freshIso(),
+      channels: {
+        // Auto live URL differs from the channel URL to prove it is preferred.
+        [TWITCH_CHANNEL.id]: { live: true, url: 'https://www.twitch.tv/yousef_live?ref=live' },
+        // No live URL -> must fall back to the channel URL.
+        [YT_CHANNEL.id]: { live: true },
+      },
+    },
+  });
+  await page.goto('/');
+  await loginAs(page, USER);
+
+  const liveSection = page.locator('#live-section');
+  const liveCards = page.locator('#live-list .channel-card');
+  await expect(liveSection).toBeVisible();
+  await expect(liveSection.locator('.section-title')).toContainText('لايف دلوقتي');
+  await expect(liveCards).toHaveCount(2);
+  await expect(liveCards.locator('.channel-name')).toHaveText([YT_CHANNEL.name, TWITCH_CHANNEL.name]);
+  await expect(liveCards.locator('.live-badge')).toHaveCount(2);
+  await expect(liveCards.nth(0)).toHaveAttribute('href', YT_CHANNEL.url);
+  await expect(liveCards.nth(1)).toHaveAttribute('href', 'https://www.twitch.tv/yousef_live?ref=live');
+  await expect(liveCards.nth(1)).toHaveClass(/is-live/);
+
+  // The same channels are flagged live in the full channels list.
+  const allCards = page.locator('#channels-list .channel-card');
+  await expect(allCards).toHaveCount(2);
+  await expect(allCards.nth(0)).toHaveClass(/is-live/);
+  await expect(allCards.nth(1)).toHaveClass(/is-live/);
+  await expect(page.locator('#live-unavailable')).toBeHidden();
+
+  // All offline -> live section hides and cards lose the live state.
+  live.setLive({
+    updatedAt: freshIso(),
+    channels: {
+      [TWITCH_CHANNEL.id]: { live: false },
+      [YT_CHANNEL.id]: { live: false },
+    },
+  });
+  await page.locator('#refresh-live-btn').click();
+  await expect(liveSection).toBeHidden();
+  await expect(page.locator('#live-list .channel-card')).toHaveCount(0);
+  await expect(allCards.nth(0)).not.toHaveClass(/is-live/);
+  await expect(allCards.nth(1)).not.toHaveClass(/is-live/);
+
+  // Fresh again -> live section comes back.
+  live.setLive({
+    updatedAt: freshIso(),
+    channels: { [TWITCH_CHANNEL.id]: { live: true } },
+  });
+  await page.locator('#refresh-live-btn').click();
+  await expect(liveSection).toBeVisible();
+  await expect(liveCards).toHaveCount(1);
+  await expect(liveCards.first()).toHaveAttribute('href', TWITCH_CHANNEL.url);
+
+  // Older than 15 minutes -> auto state is ignored completely.
+  live.setLive({
+    updatedAt: freshIso(16 * MINUTE_MS),
+    channels: { [TWITCH_CHANNEL.id]: { live: true } },
+  });
+  await page.locator('#refresh-live-btn').click();
+  await expect(liveSection).toBeHidden();
+  await expect(page.locator('#live-list .channel-card')).toHaveCount(0);
+  await expect(page.locator('#live-status-line')).toContainText('قديمة');
+  await expect(allCards.nth(1)).not.toHaveClass(/is-live/);
+});
+
+test('manual live keeps a channel live and live.json failure falls back gracefully', async ({ page }) => {
+  const live = await setupApp(page, {
+    seed: { users: [USER], channels: [MANUAL_TIKTOK, YT_CHANNEL] },
+    live: {
+      updatedAt: freshIso(),
+      channels: { [YT_CHANNEL.id]: { live: true } },
+    },
+  });
+  await page.goto('/');
+  await loginAs(page, USER);
+
+  const liveCards = page.locator('#live-list .channel-card');
+  await expect(page.locator('#live-section')).toBeVisible();
+  await expect(liveCards).toHaveCount(2); // manual TikTok + auto YouTube
+  await expect(page.locator('#live-unavailable')).toBeHidden();
+  const tiktokCard = liveCards.filter({ hasText: MANUAL_TIKTOK.name });
+  await expect(tiktokCard).toHaveCount(1);
+  await expect(tiktokCard).toHaveAttribute('href', MANUAL_TIKTOK.url);
+  const youtubeCard = liveCards.filter({ hasText: YT_CHANNEL.name });
+  await expect(youtubeCard).toHaveCount(1);
+  await expect(youtubeCard).toHaveAttribute('href', YT_CHANNEL.url);
+
+  // live.json now fails: an Arabic notice appears, manual live stays,
+  // automatic live disappears (manual state only).
+  live.setLive(null);
+  await page.locator('#refresh-live-btn').click();
+  await expect(page.locator('#live-unavailable')).toBeVisible();
+  await expect(page.locator('#live-unavailable')).toHaveText('حالة اللايف التلقائية مش متاحة دلوقتي');
+  await expect(page.locator('#live-status-line')).toBeHidden();
+  await expect(liveCards).toHaveCount(1);
+  await expect(liveCards.first().locator('.channel-name')).toHaveText(MANUAL_TIKTOK.name);
+  await expect(liveCards.first()).toHaveAttribute('href', MANUAL_TIKTOK.url);
+
+  // The all-channels list still shows both channels from Firestore.
+  const allCards = page.locator('#channels-list .channel-card');
+  await expect(allCards).toHaveCount(2);
+  await expect(allCards.filter({ hasText: MANUAL_TIKTOK.name })).toHaveClass(/is-live/);
+  await expect(allCards.filter({ hasText: YT_CHANNEL.name })).not.toHaveClass(/is-live/);
+
+  // Recovery: when live.json works again the notice disappears.
+  live.setLive({ updatedAt: freshIso(), channels: {} });
+  await page.locator('#refresh-live-btn').click();
+  await expect(page.locator('#live-unavailable')).toBeHidden();
+  await expect(page.locator('#live-status-line')).toBeVisible();
+  await expect(liveCards).toHaveCount(1);
+  await expect(liveCards.first().locator('.channel-name')).toHaveText(MANUAL_TIKTOK.name);
+});
+
+// ---------------------------------------------------------------------------
+// Admin access and channel management
+// ---------------------------------------------------------------------------
+
+test('admin button and admin panel are restricted to verified admins', async ({ page }) => {
+  await setupApp(page, {
+    seed: { users: [USER, UNVERIFIED_ADMIN, ADMIN], channels: [YT_CHANNEL] },
+  });
+  await page.goto('/');
+
+  // --- Normal user: no button, direct #admin navigation is rejected.
+  await loginAs(page, USER);
+  await expect(page.locator('#admin-open-btn')).toBeHidden();
+  await page.evaluate(() => {
+    window.location.hash = '#admin';
+  });
+  await expect(page.locator('#toast')).toBeVisible();
+  await expect(page.locator('#toast')).toContainText('مش مسموح لك بالدخول للوحة التحكم');
+  await expect(page.locator('#admin-screen')).toBeHidden();
+  await expect(page.locator('#home-screen')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('');
+  await logout(page);
+
+  // --- Admin whose email is not verified yet: button visible, panel blocked.
+  await loginAs(page, UNVERIFIED_ADMIN);
+  await expect(page.locator('#admin-open-btn')).toBeVisible();
+  await expect(page.locator('#verify-notice')).toBeVisible();
+  await page.locator('#admin-open-btn').click();
+  await expect(page.locator('#toast')).toContainText('لازم تأكد إيميلك الأول');
+  await expect(page.locator('#admin-screen')).toBeHidden();
+  await expect(page.locator('#home-screen')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('');
+  await logout(page);
+
+  // --- Verified admin: button opens the panel and the back button returns.
+  await loginAs(page, ADMIN);
+  await expect(page.locator('#admin-open-btn')).toBeVisible();
+  await expect(page.locator('#verify-notice')).toBeHidden();
+  await page.locator('#admin-open-btn').click();
+  await expect(page.locator('#admin-screen')).toBeVisible();
+  await expect(page.locator('#home-screen')).toBeHidden();
+  await expect(page.locator('#admin-channels-list .admin-item')).toHaveCount(1);
+  await expect(page.locator('#admin-channels-list .admin-item-name')).toHaveText(YT_CHANNEL.name);
+  await page.locator('#admin-back-btn').click();
+  await expect(page.locator('#home-screen')).toBeVisible();
+  await expect(page.locator('#admin-screen')).toBeHidden();
+  await expect(page.locator('#home-user-email')).toHaveText(ADMIN.email);
+  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('');
+});
+
+test('admin form rejects invalid channels and saves valid ones', async ({ page }) => {
+  await setupApp(page, { seed: { users: [ADMIN], channels: [] } });
+  await page.goto('/');
+  await loginAs(page, ADMIN);
+  await page.locator('#admin-open-btn').click();
+  await expect(page.locator('#admin-screen')).toBeVisible();
+  await expect(page.locator('#admin-empty')).toBeVisible();
+  await expect(page.locator('#admin-empty')).toHaveText('مفيش قنوات لسه');
+  await expect(page.locator('#channel-form-title')).toHaveText('إضافة قناة جديدة');
+
+  // 1) Empty submit: every required field reports an Arabic error.
+  await page.locator('#channel-submit').click();
+  await expect(page.locator('#err-channel-name')).toHaveText('اكتب اسم القناة');
+  await expect(page.locator('#err-channel-platform')).toHaveText('اختار منصة من القائمة');
+  await expect(page.locator('#err-channel-url')).toHaveText('اكتب رابط القناة');
+  await expect(page.locator('#err-channel-order')).toHaveText('الترتيب لازم يكون رقم صحيح من 0 لـ 999');
+  await expect(page.locator('#channel-name')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#toast')).toContainText('راجع الحقول المطلوبة');
+  await expect(page.locator('#admin-channels-list .admin-item')).toHaveCount(0);
+  let db = await readDb(page);
+  expect(Object.keys(db.channels)).toHaveLength(0);
+
+  // 2) http URL is rejected (https only).
+  await page.locator('#channel-name').fill('قناة غلط');
+  await page.locator('#channel-platform').selectOption('youtube');
+  await page.locator('#channel-url').fill('http://www.youtube.com/@demo');
+  await page.locator('#channel-order').fill('1');
+  await expect(page.locator('#err-channel-name')).toBeHidden();
+  await page.locator('#channel-submit').click();
+  await expect(page.locator('#err-channel-url')).toBeVisible();
+  await expect(page.locator('#err-channel-url')).toContainText('https://');
+  db = await readDb(page);
+  expect(Object.keys(db.channels)).toHaveLength(0);
+
+  // 3) Platform / domain mismatch is rejected.
+  await page.locator('#channel-url').fill('https://www.twitch.tv/someone');
+  await page.locator('#channel-submit').click();
+  await expect(page.locator('#err-channel-url')).toContainText('دومين');
+  db = await readDb(page);
+  expect(Object.keys(db.channels)).toHaveLength(0);
+
+  // 3b) Lookalike domains do not count as the platform domain.
+  await page.locator('#channel-url').fill('https://www.youtube.com.evil.example/@demo');
+  await page.locator('#channel-submit').click();
+  await expect(page.locator('#err-channel-url')).toContainText('دومين');
+  db = await readDb(page);
+  expect(Object.keys(db.channels)).toHaveLength(0);
+
+  // 4) Invalid optional identifier is rejected.
+  await page.locator('#channel-url').fill('https://www.youtube.com/@demo');
+  await page.locator('#channel-youtube-id').fill('bad-channel-id');
+  await page.locator('#channel-submit').click();
+  await expect(page.locator('#err-channel-youtube-id')).toBeVisible();
+  await expect(page.locator('#err-channel-youtube-id')).toContainText('UC');
+  db = await readDb(page);
+  expect(Object.keys(db.channels)).toHaveLength(0);
+
+  // 5) Valid Twitch channel is saved with a client-side UUID v4.
+  await page.locator('#channel-name').fill('قناتي على تويتش');
+  await page.locator('#channel-platform').selectOption('twitch');
+  await page.locator('#channel-url').fill('https://www.twitch.tv/yousef_live');
+  await page.locator('#channel-youtube-id').fill('');
+  await page.locator('#channel-twitch-login').fill('yousef_live');
+  await page.locator('#channel-order').fill('3');
+  await page.locator('#channel-submit').click();
+
+  await expect(page.locator('#toast')).toHaveText('تمت إضافة القناة');
+  const items = page.locator('#admin-channels-list .admin-item');
+  await expect(items).toHaveCount(1);
+  await expect(items.first().locator('.admin-item-name')).toHaveText('قناتي على تويتش');
+  await expect(items.first().locator('.status-row')).toContainText('يدوي: مطفي');
+  await expect(items.first().locator('.status-row')).toContainText('تلقائي: أوفلاين');
+  await expect(items.first().locator('.status-row')).toContainText('فعلي: أوفلاين');
+  await expect(page.locator('#admin-empty')).toBeHidden();
+
+  // The form was reset after saving.
+  await expect(page.locator('#channel-name')).toHaveValue('');
+  await expect(page.locator('#channel-platform')).toHaveValue('');
+  await expect(page.locator('#channel-url')).toHaveValue('');
+  await expect(page.locator('#channel-twitch-login')).toHaveValue('');
+  await expect(page.locator('#channel-form-title')).toHaveText('إضافة قناة جديدة');
+  await expect(page.locator('#channel-cancel-edit')).toBeHidden();
+  await expect(page.locator('#err-channel-youtube-id')).toBeHidden();
+
+  db = await readDb(page);
+  const ids = Object.keys(db.channels);
+  expect(ids).toHaveLength(1);
+  const newId = ids[0];
+  expect(newId).toMatch(UUID_V4);
+  const saved = db.channels[newId];
+  expect(saved).toMatchObject({
+    name: 'قناتي على تويتش',
+    platform: 'twitch',
+    url: 'https://www.twitch.tv/yousef_live',
+    twitchLogin: 'yousef_live',
+    order: 3,
+    manualLive: false,
+  });
+  expect(saved).not.toHaveProperty('youtubeChannelId');
+  expect(saved).not.toHaveProperty('kickSlug');
+
+  // 6) The new channel appears on the home page.
+  await page.locator('#admin-back-btn').click();
+  await expect(page.locator('#home-screen')).toBeVisible();
+  const cards = page.locator('#channels-list .channel-card');
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first().locator('.channel-name')).toHaveText('قناتي على تويتش');
+  await expect(cards.first()).toHaveAttribute('href', 'https://www.twitch.tv/yousef_live');
+});
+
+test('admin can toggle manual live, edit a channel and delete it', async ({ page }) => {
+  await setupApp(page, { seed: { users: [ADMIN], channels: [TWITCH_CHANNEL] } });
+  await page.goto('/');
+  await loginAs(page, ADMIN);
+  await page.locator('#admin-open-btn').click();
+  await expect(page.locator('#admin-screen')).toBeVisible();
+
+  const item = page.locator('#admin-channels-list .admin-item');
+  await expect(item).toHaveCount(1);
+
+  // Toggle manual live ON.
+  const toggle = item.locator('button[data-action="toggle"]');
+  await expect(toggle).toHaveText('تشغيل شغال يدوي');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await toggle.click();
+  await expect(page.locator('#toast')).toHaveText('تم تشغيل اللايف اليدوي');
+  await expect(item.locator('button[data-action="toggle"]')).toHaveText('إيقاف شغال يدوي');
+  await expect(item.locator('button[data-action="toggle"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(item.locator('.status-row')).toContainText('يدوي: شغال');
+  await expect(item.locator('.status-row')).toContainText('فعلي: لايف');
+
+  // Home page shows it in the live section using the channel URL.
+  await page.locator('#admin-back-btn').click();
+  await expect(page.locator('#home-screen')).toBeVisible();
+  await expect(page.locator('#live-section')).toBeVisible();
+  const liveCard = page.locator('#live-list .channel-card');
+  await expect(liveCard).toHaveCount(1);
+  await expect(liveCard.locator('.channel-name')).toHaveText(TWITCH_CHANNEL.name);
+  await expect(liveCard).toHaveAttribute('href', TWITCH_CHANNEL.url);
+  let db = await readDb(page);
+  expect(db.channels[TWITCH_CHANNEL.id].manualLive).toBe(true);
+
+  // Back to admin: toggle manual live OFF.
+  await page.locator('#admin-open-btn').click();
+  await expect(page.locator('#admin-screen')).toBeVisible();
+  await page.locator('#admin-channels-list button[data-action="toggle"]').click();
+  await expect(page.locator('#toast')).toHaveText('تم إيقاف اللايف اليدوي');
+  await expect(page.locator('#admin-channels-list button[data-action="toggle"]')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#admin-channels-list .status-row')).toContainText('فعلي: أوفلاين');
+  db = await readDb(page);
+  expect(db.channels[TWITCH_CHANNEL.id].manualLive).toBe(false);
+
+  // Edit: the form is prefilled; change name/order and remove twitchLogin.
+  await page.locator('#admin-channels-list button[data-action="edit"]').click();
+  await expect(page.locator('#channel-form-title')).toHaveText('تعديل القناة');
+  await expect(page.locator('#channel-submit')).toHaveText('حفظ التعديلات');
+  await expect(page.locator('#channel-cancel-edit')).toBeVisible();
+  await expect(page.locator('#channel-name')).toHaveValue(TWITCH_CHANNEL.name);
+  await expect(page.locator('#channel-platform')).toHaveValue('twitch');
+  await expect(page.locator('#channel-url')).toHaveValue(TWITCH_CHANNEL.url);
+  await expect(page.locator('#channel-twitch-login')).toHaveValue(TWITCH_CHANNEL.twitchLogin);
+  await expect(page.locator('#channel-order')).toHaveValue('2');
+
+  // Cancel restores "add" mode without changing anything.
+  await page.locator('#channel-name').fill('اسم مؤقت');
+  await page.locator('#channel-cancel-edit').click();
+  await expect(page.locator('#channel-form-title')).toHaveText('إضافة قناة جديدة');
+  await expect(page.locator('#channel-name')).toHaveValue('');
+  await expect(page.locator('#channel-cancel-edit')).toBeHidden();
+  db = await readDb(page);
+  expect(db.channels[TWITCH_CHANNEL.id].name).toBe(TWITCH_CHANNEL.name);
+
+  // Edit and save.
+  await page.locator('#admin-channels-list button[data-action="edit"]').click();
+  await page.locator('#channel-name').fill('قناة تويتش المعدلة');
+  await page.locator('#channel-order').fill('0');
+  await page.locator('#channel-twitch-login').fill('');
+  await page.locator('#channel-submit').click();
+  await expect(page.locator('#toast')).toHaveText('تم حفظ التعديلات');
+  await expect(page.locator('#admin-channels-list .admin-item-name')).toHaveText('قناة تويتش المعدلة');
+  await expect(page.locator('#channel-form-title')).toHaveText('إضافة قناة جديدة');
+  await expect(page.locator('#channel-cancel-edit')).toBeHidden();
+
+  db = await readDb(page);
+  expect(db.channels[TWITCH_CHANNEL.id]).toMatchObject({
+    name: 'قناة تويتش المعدلة',
+    order: 0,
+    manualLive: false,
+    url: TWITCH_CHANNEL.url,
+  });
+  expect(db.channels[TWITCH_CHANNEL.id]).not.toHaveProperty('twitchLogin');
+  expect(Object.keys(db.channels)).toEqual([TWITCH_CHANNEL.id]);
+
+  // Delete: dismissing the confirmation keeps the channel.
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await page.locator('#admin-channels-list button[data-action="delete"]').click();
+  await expect(page.locator('#admin-channels-list .admin-item')).toHaveCount(1);
+
+  // Delete: accepting removes the channel.
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#admin-channels-list button[data-action="delete"]').click();
+  await expect(page.locator('#toast')).toHaveText('تم حذف القناة');
+  await expect(page.locator('#admin-channels-list .admin-item')).toHaveCount(0);
+  await expect(page.locator('#admin-empty')).toBeVisible();
+  db = await readDb(page);
+  expect(Object.keys(db.channels)).toHaveLength(0);
+
+  // Home page shows the empty state.
+  await page.locator('#admin-back-btn').click();
+  await expect(page.locator('#home-screen')).toBeVisible();
+  await expect(page.locator('#channels-empty')).toBeVisible();
+  await expect(page.locator('#channels-empty')).toHaveText('مفيش قنوات لسه');
+  await expect(page.locator('#live-section')).toBeHidden();
+});
+
+test('Firestore channel loading errors show an Arabic retry notice', async ({ page }) => {
+  await setupApp(page, { seed: { users: [USER], failChannels: true } });
+  await page.goto('/');
+  await loginAs(page, USER);
+
+  await expect(page.locator('#channels-error')).toBeVisible();
+  await expect(page.locator('#channels-error')).toContainText('مش قادر أحمّل القنوات، جرب تاني');
+  await expect(page.locator('#retry-channels-btn')).toBeVisible();
+  await expect(page.locator('#retry-channels-btn')).toHaveText('إعادة المحاولة');
+  await expect(page.locator('#channels-list')).toBeHidden();
+  await expect(page.locator('#channels-loading')).toBeHidden();
+  await expect(page.locator('#channels-empty')).toBeHidden();
+  await expect(page.locator('#live-section')).toBeHidden();
+
+  // Retrying while the backend still fails shows the error again.
+  await page.locator('#retry-channels-btn').click();
+  await expect(page.locator('#channels-error')).toBeVisible();
+});
+
+// ---------------------------------------------------------------------------
+// Account deletion
+// ---------------------------------------------------------------------------
+
+test('a signed-in user can delete their own account after confirming', async ({ page }) => {
+  await setupApp(page, { seed: { users: [USER], channels: [YT_CHANNEL] } });
+  await page.goto('/');
+  await loginAs(page, USER);
+  await expect(page.locator('#delete-account-btn')).toBeVisible();
+  await expect(page.locator('#delete-account-btn')).toHaveText('حذف حسابي');
+
+  // Dismissing the confirmation does nothing.
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await page.locator('#delete-account-btn').click();
+  await expect(page.locator('#home-screen')).toBeVisible();
+  let db = await readDb(page);
+  expect(db.users).toHaveLength(1);
+  expect(db.sessionUid).toBe(USER.uid);
+
+  // Accepting removes the account and signs the user out.
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#delete-account-btn').click();
+  await expect(page.locator('#toast')).toHaveText('تم حذف حسابك');
+  await expect(page.locator('#auth-screen')).toBeVisible();
+  await expect(page.locator('#home-screen')).toBeHidden();
+  db = await readDb(page);
+  expect(db.users).toHaveLength(0);
+  expect(db.sessionUid).toBeNull();
+
+  // The deleted account can no longer sign in.
+  await fillLogin(page, USER.email, USER.password);
+  await expect(page.locator('#login-message')).toHaveText('الإيميل أو الباسورد غلط');
+  await expect(page.locator('#auth-screen')).toBeVisible();
+});
+
+// ---------------------------------------------------------------------------
+// Google sign-in
+// ---------------------------------------------------------------------------
+
+test('Google popup sign-in logs the user in', async ({ page }) => {
+  await setupApp(page, {
+    seed: { users: [USER], googleUser: GOOGLE_USER, googlePopup: 'success' },
+  });
+  await page.goto('/');
+  await expect(page.locator('#google-btn')).toBeVisible();
+  await expect(page.locator('#google-btn')).toContainText('الدخول بحساب Google');
+
+  await page.locator('#google-btn').click();
+  await expect(page.locator('#home-screen')).toBeVisible();
+  await expect(page.locator('#home-user-email')).toHaveText(GOOGLE_USER.email);
+  await expect(page.locator('#verify-notice')).toBeHidden();
+
+  const db = await readDb(page);
+  expect(db.googleRedirectUsed).toBe(0);
+  expect(db.sessionUid).toBe(GOOGLE_USER.uid);
+});
+
+test('closing the Google popup falls back to redirect sign-in', async ({ page }) => {
+  await setupApp(page, {
+    seed: { users: [USER], googleUser: GOOGLE_USER, googlePopup: 'closed' },
+  });
+  await page.goto('/');
+  await page.locator('#google-btn').click();
+
+  await expect(page.locator('#home-screen')).toBeVisible();
+  await expect(page.locator('#home-user-email')).toHaveText(GOOGLE_USER.email);
+  const db = await readDb(page);
+  expect(db.googleRedirectUsed).toBe(1);
+  expect(db.sessionUid).toBe(GOOGLE_USER.uid);
+});
+
+// ---------------------------------------------------------------------------
+// PWA, offline mode and privacy page
+// ---------------------------------------------------------------------------
+
+test('service worker serves the cached app offline and never caches live.json', async ({ page, context }) => {
+  const live = await setupApp(page, {
+    seed: { users: [USER], channels: [YT_CHANNEL] },
+  });
+  await page.goto('/');
+  await expect(page.locator('#auth-screen')).toBeVisible();
+
+  // Wait for the service worker to install/activate, then reload so the page
+  // is controlled by it (skipWaiting + clients.claim make this immediate).
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  await page.reload();
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+
+  await loginAs(page, USER);
+  await expect(page.locator('#channels-list .channel-card')).toHaveCount(1);
+
+  // Cache Storage holds the app shell and never live.json or cross-origin URLs.
+  const cachedUrls = await page.evaluate(async () => {
+    const names = await caches.keys();
+    const urls = [];
+    for (const name of names) {
+      const cache = await caches.open(name);
+      for (const request of await cache.keys()) urls.push(request.url);
+    }
+    return urls;
+  });
+  expect(cachedUrls.some((url) => url.endsWith('/app.js'))).toBe(true);
+  expect(cachedUrls.some((url) => url.endsWith('/style.css'))).toBe(true);
+  expect(cachedUrls.some((url) => url.endsWith('/index.html') || url.endsWith(':4173/'))).toBe(true);
+  expect(cachedUrls.some((url) => url.includes('live.json'))).toBe(false);
+  expect(cachedUrls.some((url) => url.includes('gstatic.com') || url.includes('googleapis.com'))).toBe(false);
+
+  // Go offline while live.json is unavailable: cached shell, cached shell
+  // modules and the persisted session must still render the home page.
+  live.setLive(null);
+  await context.setOffline(true);
+  await page.reload();
+
+  await expect(page.locator('#offline-banner')).toBeVisible();
+  await expect(page.locator('#offline-banner')).toHaveText('أنت أوفلاين');
+  await expect(page.locator('#home-screen')).toBeVisible();
+  await expect(page.locator('#home-user-email')).toHaveText(USER.email);
+  await expect(page.locator('#channels-list .channel-card')).toHaveCount(1);
+  await expect(page.locator('#channels-list .channel-name')).toHaveText(YT_CHANNEL.name);
+  await expect(page.locator('#live-unavailable')).toBeVisible();
+  await expect(page.locator('#live-section')).toBeHidden();
+
+  // Back online: the banner disappears automatically.
+  await context.setOffline(false);
+  await expect(page.locator('#offline-banner')).toBeHidden();
+});
+
+test('privacy policy page is reachable from the login screen', async ({ page }) => {
+  await setupApp(page);
+  await page.goto('/');
+  await expect(page.locator('#auth-screen')).toBeVisible();
+
+  await page.locator('.site-footer a[href="privacy.html"]').click();
+  await expect(page).toHaveURL(/\/privacy\.html$/);
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(page.locator('main h1')).toHaveText('سياسة الخصوصية');
+  await expect(page.locator('main')).toContainText('البيانات التي نجمعها');
+  await expect(page.locator('main')).toContainText('حذف الحساب');
+  await expect(page.locator('main')).toContainText('لا توجد أي أدوات تحليل');
+
+  await page.locator('.back-link').first().click();
+  await expect(page.locator('#auth-screen')).toBeVisible();
+  await expect(page.locator('#login-form')).toBeVisible();
+});

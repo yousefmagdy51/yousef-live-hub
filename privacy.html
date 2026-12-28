@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="description" content="سياسة الخصوصية لبرنامج يوسف لايف هب">
+  <meta name="theme-color" content="#070b14">
+  <title>سياسة الخصوصية — يوسف لايف هب</title>
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="legal-page">
+    <div class="legal-top">
+      <a class="back-link" href="index.html">→ الرجوع إلى البرنامج</a>
+    </div>
+
+    <article class="legal-card">
+      <h1>سياسة الخصوصية</h1>
+      <p class="legal-meta">آخر تحديث: 2026-12-28 — الإصدار 1.0</p>
+
+      <p>
+        تشرح هذه الصفحة كيف يتعامل برنامج <strong>يوسف لايف هب (Yousef Live Hub)</strong>
+        مع بياناتك عند إنشاء حساب واستخدام التطبيق. المسؤول عن تشغيل البرنامج هو:
+        <strong>يوسف</strong>.
+      </p>
+
+      <h2>1. البيانات التي نجمعها</h2>
+      <ul>
+        <li><strong>البريد الإلكتروني (Email):</strong> عند التسجيل بالإيميل وكلمة المرور أو باستخدام حساب Google.</li>
+        <li><strong>معرّف الحساب (UID):</strong> رمز فريد ينشئه Firebase Authentication لإدارة جلستك وصلاحياتك.</li>
+        <li><strong>تاريخ إنشاء الحساب:</strong> يُسجّل تلقائيًا بواسطة Firebase Authentication كجزء من بيانات الحساب الأساسية.</li>
+      </ul>
+      <p>
+        لا يجمع البرنامج <strong>أي رقم هاتف</strong> في الإصدار 1.0، ولا يجمع أي بيانات موقع جغرافي أو أرقام متابعين.
+      </p>
+
+      <h2>2. استخدام البيانات والتتبع الخارجي</h2>
+      <ul>
+        <li>تُستخدم بيانات حسابك فقط لتسجيل الدخول، وحفظ جلستك، وتحديد صلاحيات الوصول (عضو أو أدمن).</li>
+        <li><strong>لا توجد أي أدوات تحليل (Analytics) أو تتبع خارجي أو إعلانات</strong> في الإصدار 1.0.</li>
+        <li>تبقى جلسة تسجيل الدخول محفوظة محليًا على جهازك (Local persistence) لتسهيل استخدام التطبيق، وتُمسح عند تسجيل الخروج.</li>
+      </ul>
+
+      <h2>3. من يرى بياناتك</h2>
+      <ul>
+        <li><strong>الزوار والأعضاء:</strong> لا يمكنهم رؤية بيانات أي مستخدم آخر أو بريده الإلكتروني.</li>
+        <li><strong>قاعدة البيانات (Firestore):</strong> قائمة القنوات (الاسم والرابط والمنصة) هي بيانات عامة تُعرض بعد تسجيل الدخول وتُقرأ لفحص حالة البث المباشر. أما وثيقة صلاحية الأدمن في مجموعة <code>admins</code> فلا يقرؤها إلا صاحب الحساب نفسه.</li>
+        <li><strong>مزود الخدمة:</strong> تُدار المصادقة وقاعدة البيانات على خدمات Google Firebase وفقًا لشروط وسياسة خصوصية Google.</li>
+      </ul>
+
+      <h2>4. روابط المنصات الخارجية</h2>
+      <p>
+        يعرض البرنامج روابط مباشرة لقنوات على منصات خارجية (مثل YouTube وTwitch وKick وTikTok وFacebook وInstagram).
+        عند فتح أي رابط خارجي، تنطبق عليك سياسة الخصوصية الخاصة بتلك المنصة.
+      </p>
+
+      <h2>5. حذف الحساب والبيانات</h2>
+      <p>
+        يمكنك حذف حسابك في أي وقت من داخل البرنامج بالضغط على زر <strong>«حذف حسابي»</strong> في الصفحة الرئيسية.
+        يؤدي ذلك إلى حذف حسابك من Firebase Authentication فورًا.
+      </p>
+      <p>
+        إذا كان حسابك ضمن مجموعة <code>admins</code> أو كنت بحاجة لطلب حذف يدوي،
+        تواصل مع المسؤول على البريد الإلكتروني: <strong>yousef@example.com</strong>
+        ليتم إزالة سجل الصلاحيات يدويًا من لوحة Firebase Console (لأن قواعد الأمان تمنع الكتابة أو الحذف المباشر من المتصفح في مجموعة <code>admins</code>).
+      </p>
+
+      <h2>6. تحديثات السياسة</h2>
+      <p>
+        قد تُحدّث هذه السياسة عند إضافة ميزات جديدة أو تغيير إعدادات الخدمة، وسيظهر تاريخ آخر تحديث في أعلى هذه الصفحة.
+      </p>
+
+      <div class="legal-note">
+        ملاحظة: بريد التواصل أعلاه بريد مؤقت يُستبدل قبل النشر العام. وقبل التوزيع الواسع للمستخدمين، يُنصح بمراجعة متطلبات قانون حماية البيانات الشخصية المعمول به (في مصر: القانون رقم 151 لسنة 2020) مع مختص قانوني.
+      </div>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container-wide footer-inner">
+      <span>© 2026 Yousef Live Hub</span>
+      <a href="privacy.html">سياسة الخصوصية</a>
+    </div>
+  </footer>
+</body>
+</html>

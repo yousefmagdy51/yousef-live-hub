@@ -1,0 +1,1338 @@
+// Yousef Live Hub - main client logic.
+// Handles Firebase Authentication (email/password + Google), the home page,
+// the admin dashboard, live.json polling and the PWA glue. No build step.
+
+import { firebaseConfig, FIREBASE_SDK_VERSION, LIVE_POLL_INTERVAL_MS } from './config.js';
+import {
+  PLATFORMS,
+  PLATFORM_LABELS,
+  OPTIONAL_CHANNEL_FIELDS,
+  PASSWORD_MIN_LENGTH,
+  isSafeHttpsUrl,
+  isValidEmail,
+  validateChannel,
+} from './scripts/lib/validate.mjs';
+import { mergeChannels, isLiveDataFresh } from './scripts/lib/merge.mjs';
+
+// ---------------------------------------------------------------------------
+// DOM references
+// ---------------------------------------------------------------------------
+
+const $ = (id) => document.getElementById(id);
+
+const els = {
+  offlineBanner: $('offline-banner'),
+  loadingScreen: $('loading-screen'),
+
+  // Auth screen
+  authScreen: $('auth-screen'),
+  authTabs: $('auth-tabs'),
+  tabLogin: $('tab-login'),
+  tabRegister: $('tab-register'),
+  loginForm: $('login-form'),
+  loginEmail: $('login-email'),
+  loginPassword: $('login-password'),
+  loginMessage: $('login-message'),
+  loginSubmit: $('login-submit'),
+  forgotLink: $('forgot-link'),
+  registerForm: $('register-form'),
+  registerEmail: $('register-email'),
+  registerPassword: $('register-password'),
+  registerMessage: $('register-message'),
+  registerSubmit: $('register-submit'),
+  forgotForm: $('forgot-form'),
+  forgotEmail: $('forgot-email'),
+  forgotMessage: $('forgot-message'),
+  forgotSubmit: $('forgot-submit'),
+  forgotBack: $('forgot-back'),
+  authDivider: $('auth-divider'),
+  googleBtn: $('google-btn'),
+  authGlobalMessage: $('auth-global-message'),
+
+  // Home screen
+  homeScreen: $('home-screen'),
+  homeUserEmail: $('home-user-email'),
+  refreshLiveBtn: $('refresh-live-btn'),
+  adminOpenBtn: $('admin-open-btn'),
+  logoutBtn: $('logout-btn'),
+  verifyNotice: $('verify-notice'),
+  liveStatusLine: $('live-status-line'),
+  liveUnavailable: $('live-unavailable'),
+  liveSection: $('live-section'),
+  liveList: $('live-list'),
+  channelsLoading: $('channels-loading'),
+  channelsError: $('channels-error'),
+  retryChannelsBtn: $('retry-channels-btn'),
+  channelsEmpty: $('channels-empty'),
+  channelsList: $('channels-list'),
+  deleteAccountBtn: $('delete-account-btn'),
+
+  // Admin screen
+  adminScreen: $('admin-screen'),
+  adminBackBtn: $('admin-back-btn'),
+  adminLogoutBtn: $('admin-logout-btn'),
+  channelFormTitle: $('channel-form-title'),
+  channelForm: $('channel-form'),
+  channelName: $('channel-name'),
+  channelPlatform: $('channel-platform'),
+  channelUrl: $('channel-url'),
+  channelYoutubeId: $('channel-youtube-id'),
+  channelTwitchLogin: $('channel-twitch-login'),
+  channelKickSlug: $('channel-kick-slug'),
+  channelOrder: $('channel-order'),
+  channelSubmit: $('channel-submit'),
+  channelCancelEdit: $('channel-cancel-edit'),
+  adminLoading: $('admin-loading'),
+  adminChannelsError: $('admin-channels-error'),
+  adminRetryChannelsBtn: $('admin-retry-channels-btn'),
+  adminEmpty: $('admin-empty'),
+  adminChannelsList: $('admin-channels-list'),
+
+  toast: $('toast'),
+};
+
+// ---------------------------------------------------------------------------
+// Constants and app state
+// ---------------------------------------------------------------------------
+
+// Auth error codes that fall back to a redirect instead of failing (FR-AUTH-4).
+const GOOGLE_REDIRECT_FALLBACK_CODES = new Set([
+  'auth/popup-closed-by-user',
+  'auth/cancelled-popup-request',
+  'auth/popup-blocked',
+  'auth/operation-not-supported-in-this-environment',
+]);
+
+// Arabic messages for Firebase error codes (FR-AUTH-9).
+const ERROR_MESSAGES = {
+  'auth/invalid-email': 'الإيميل مش مكتوب صح',
+  'auth/missing-email': 'اكتب الإيميل',
+  'auth/user-disabled': 'الحساب ده متوقف',
+  'auth/user-not-found': 'الإيميل أو الباسورد غلط',
+  'auth/wrong-password': 'الإيميل أو الباسورد غلط',
+  'auth/invalid-credential': 'الإيميل أو الباسورد غلط',
+  'auth/invalid-login-credentials': 'الإيميل أو الباسورد غلط',
+  'auth/email-already-in-use': 'الإيميل ده مستخدم قبل كده',
+  'auth/weak-password': 'الباسورد لازم يكون 8 حروف على الأقل',
+  'auth/too-many-requests': 'محاولات كتير، استنى شوية وجرب تاني',
+  'auth/network-request-failed': 'مفيش اتصال بالإنترنت، اتأكد من النت وجرب تاني',
+  'auth/popup-closed-by-user': 'اتقفلت نافذة Google، جرب تاني',
+  'auth/popup-blocked': 'المتصفح منع نافذة Google، جرب تاني',
+  'auth/cancelled-popup-request': 'اتلغت محاولة الدخول، جرب تاني',
+  'auth/operation-not-allowed': 'طريقة الدخول دي مش مفعّلة دلوقتي',
+  'auth/account-exists-with-different-credential': 'الإيميل ده مسجل بطريقة دخول تانية',
+  'auth/requires-recent-login': 'لازم تسجل خروج وتدخل تاني قبل حذف الحساب',
+  'auth/credential-already-in-use': 'الحساب ده مستخدم بالفعل',
+  'auth/internal-error': 'حصل خطأ غير متوقع، جرب تاني',
+  'permission-denied': 'مش مسموح لك بالعملية دي',
+  'unavailable': 'مفيش اتصال بالإنترنت، جرب تاني',
+};
+
+let backend = null;
+
+const state = {
+  user: null,
+  isAdmin: false,
+  channels: [],
+  channelsStatus: 'idle', // idle | loading | ready | error
+  liveData: null,
+  liveAvailable: true,
+  liveLoading: false,
+  editingId: null,
+  formBusy: false,
+  authMode: 'login',
+};
+
+let currentScreen = 'loading';
+let currentUid = null;
+let authEpoch = 0;
+let channelsUnsub = null;
+let liveTimer = null;
+let liveFetchToken = 0;
+let toastTimer = null;
+let pendingAuthError = null;
+
+// ---------------------------------------------------------------------------
+// Small UI helpers
+// ---------------------------------------------------------------------------
+
+function showToast(message, type = 'success') {
+  els.toast.textContent = message;
+  els.toast.dataset.type = type;
+  els.toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+  els.toast.hidden = false;
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    els.toast.hidden = true;
+  }, type === 'error' ? 8000 : 4500);
+}
+
+function setBusy(button, busy) {
+  if (!button) return;
+  button.disabled = busy;
+  if (busy) button.setAttribute('aria-busy', 'true');
+  else button.removeAttribute('aria-busy');
+}
+
+function authErrorMessage(error) {
+  const code = error && typeof error.code === 'string' ? error.code : '';
+  return ERROR_MESSAGES[code] || 'حصل خطأ، جرب تاني';
+}
+
+function firestoreErrorMessage(error) {
+  const code = error && typeof error.code === 'string' ? error.code : '';
+  if (code === 'permission-denied') return 'مش مسموح لك بالعملية دي';
+  if (code === 'not-found') return 'القناة دي مش موجودة، جرب تحدّث الصفحة';
+  if (code === 'unavailable' || code === 'auth/network-request-failed') {
+    return 'مفيش اتصال بالإنترنت، جرب تاني';
+  }
+  return 'حصل خطأ، جرب تاني';
+}
+
+function showFormMessage(element, message, type = 'error') {
+  element.textContent = message;
+  element.hidden = false;
+  element.classList.toggle('is-success', type === 'success');
+}
+
+function hideFormMessage(element) {
+  element.textContent = '';
+  element.hidden = true;
+  element.classList.remove('is-success');
+}
+
+function formatCount(count, one, two, few, many) {
+  if (count === 1) return one;
+  if (count === 2) return two;
+  if (count >= 3 && count <= 10) return `${count} ${few}`;
+  return `${count} ${many}`;
+}
+
+// Human-friendly relative time for live.json updatedAt (no exact seconds).
+function formatRelativeTime(timestampMs, nowMs) {
+  const diff = Math.max(0, nowMs - timestampMs);
+  const minutes = Math.floor(diff / 60000);
+  if (minutes < 1) return 'دلوقتي';
+  if (minutes < 60) {
+    return `من ${formatCount(minutes, 'دقيقة', 'دقيقتين', 'دقايق', 'دقيقة')}`;
+  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    return `من ${formatCount(hours, 'ساعة', 'ساعتين', 'ساعات', 'ساعة')}`;
+  }
+  const days = Math.floor(hours / 24);
+  return `من ${formatCount(days, 'يوم', 'يومين', 'أيام', 'يوم')}`;
+}
+
+// Client-side UUID v4 for new channel document IDs (section 7.1).
+function generateUuid() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Backend: real Firebase SDK (dynamic import) or Playwright test fake
+// ---------------------------------------------------------------------------
+
+async function createFirebaseBackend() {
+  const base = `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}`;
+  const [appSdk, authSdk, storeSdk] = await Promise.all([
+    import(`${base}/firebase-app.js`),
+    import(`${base}/firebase-auth.js`),
+    import(`${base}/firebase-firestore.js`),
+  ]);
+
+  const app = appSdk.initializeApp(firebaseConfig);
+  const auth = authSdk.getAuth(app);
+  try {
+    // Session survives closing the browser (FR-AUTH-7).
+    await authSdk.setPersistence(auth, authSdk.browserLocalPersistence);
+  } catch {
+    // Fall back to the SDK default persistence if the browser rejects it.
+  }
+  const db = storeSdk.getFirestore(app);
+  const googleProvider = new authSdk.GoogleAuthProvider();
+
+  const toUser = (firebaseUser) =>
+    firebaseUser
+      ? {
+          uid: firebaseUser.uid,
+          email: firebaseUser.email || '',
+          emailVerified: firebaseUser.emailVerified === true,
+          displayName: firebaseUser.displayName || '',
+        }
+      : null;
+
+  return {
+    onAuthChange(callback) {
+      return authSdk.onAuthStateChanged(auth, (firebaseUser) => callback(toUser(firebaseUser)));
+    },
+
+    async getRedirectResult() {
+      const result = await authSdk.getRedirectResult(auth);
+      return result ? toUser(result.user) : null;
+    },
+
+    async signUp(email, password) {
+      const credential = await authSdk.createUserWithEmailAndPassword(auth, email, password);
+      let verificationSent = true;
+      try {
+        await authSdk.sendEmailVerification(credential.user);
+      } catch {
+        verificationSent = false;
+      }
+      return { user: toUser(credential.user), verificationSent };
+    },
+
+    async signInWithEmail(email, password) {
+      const credential = await authSdk.signInWithEmailAndPassword(auth, email, password);
+      return toUser(credential.user);
+    },
+
+    async signInWithGooglePopup() {
+      const credential = await authSdk.signInWithPopup(auth, googleProvider);
+      return toUser(credential.user);
+    },
+
+    async signInWithGoogleRedirect() {
+      await authSdk.signInWithRedirect(auth, googleProvider);
+    },
+
+    async sendPasswordReset(email) {
+      await authSdk.sendPasswordResetEmail(auth, email);
+    },
+
+    async signOut() {
+      await authSdk.signOut(auth);
+    },
+
+    async reloadUser() {
+      if (!auth.currentUser) return null;
+      await authSdk.reload(auth.currentUser);
+      return toUser(auth.currentUser);
+    },
+
+    async deleteAccount() {
+      const user = auth.currentUser;
+      if (!user) {
+        const error = new Error('no current user');
+        error.code = 'auth/no-current-user';
+        throw error;
+      }
+      // Section 7.3: remove the matching admins/{uid} document when allowed.
+      // The mandated rules set admins write to false, so this is best-effort;
+      // leftover admin documents must be removed from the Console (DECISIONS.md).
+      try {
+        await storeSdk.deleteDoc(storeSdk.doc(db, 'admins', user.uid));
+      } catch {
+        // permission-denied is expected with the mandated rules.
+      }
+      await authSdk.deleteUser(user);
+    },
+
+    async isAdmin(uid) {
+      if (!uid) return false;
+      try {
+        const snapshot = await storeSdk.getDoc(storeSdk.doc(db, 'admins', uid));
+        return snapshot.exists();
+      } catch (error) {
+        if (error && error.code === 'permission-denied') return false;
+        throw error;
+      }
+    },
+
+    subscribeChannels(onData, onError) {
+      // Live updates from Firestore (FR-HOME-5); sorting is done client-side.
+      return storeSdk.onSnapshot(
+        storeSdk.collection(db, 'channels'),
+        (snapshot) => {
+          onData(snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() })));
+        },
+        (error) => onError(error)
+      );
+    },
+
+    async setChannel(id, fields) {
+      await storeSdk.setDoc(storeSdk.doc(db, 'channels', id), {
+        ...fields,
+        manualLive: false,
+        createdAt: storeSdk.serverTimestamp(),
+        updatedAt: storeSdk.serverTimestamp(),
+      });
+    },
+
+    async updateChannel(id, fields, removeFields = []) {
+      const data = { ...fields, updatedAt: storeSdk.serverTimestamp() };
+      for (const key of removeFields) {
+        data[key] = storeSdk.deleteField();
+      }
+      await storeSdk.updateDoc(storeSdk.doc(db, 'channels', id), data);
+    },
+
+    async deleteChannel(id) {
+      await storeSdk.deleteDoc(storeSdk.doc(db, 'channels', id));
+    },
+
+    async setManualLive(id, value) {
+      await storeSdk.updateDoc(storeSdk.doc(db, 'channels', id), {
+        manualLive: value === true,
+        updatedAt: storeSdk.serverTimestamp(),
+      });
+    },
+  };
+}
+
+async function createBackend() {
+  // Playwright injects a fake backend through this global before page scripts
+  // run; real users never set it. See tests/fake-backend.mjs.
+  if (window.__YLH_TEST_BACKEND__) return window.__YLH_TEST_BACKEND__;
+
+  const missingConfig =
+    !firebaseConfig ||
+    typeof firebaseConfig.projectId !== 'string' ||
+    firebaseConfig.projectId.startsWith('YOUR_') ||
+    typeof firebaseConfig.apiKey !== 'string' ||
+    firebaseConfig.apiKey.startsWith('YOUR_');
+  if (missingConfig) {
+    const error = new Error('Firebase config placeholders were not replaced');
+    error.code = 'app/config-missing';
+    throw error;
+  }
+  return createFirebaseBackend();
+}
+
+// ---------------------------------------------------------------------------
+// Screens and routing
+// ---------------------------------------------------------------------------
+
+function showScreen(name) {
+  els.loadingScreen.hidden = name !== 'loading';
+  els.authScreen.hidden = name !== 'auth';
+  els.homeScreen.hidden = name !== 'home';
+  els.adminScreen.hidden = name !== 'admin';
+
+  if (currentScreen !== name) {
+    currentScreen = name;
+    if (name !== 'loading') {
+      window.scrollTo(0, 0);
+      // Move keyboard/screen-reader focus to the screen heading.
+      const heading = document.querySelector(`#${name}-screen h1, #${name}-screen h2`);
+      if (heading) {
+        heading.setAttribute('tabindex', '-1');
+        heading.focus({ preventScroll: true });
+      }
+    }
+  }
+}
+
+function clearAdminHash() {
+  if (location.hash) {
+    history.replaceState(null, '', `${location.pathname}${location.search}`);
+  }
+}
+
+async function route(epoch) {
+  if (!state.user) {
+    showScreen('auth');
+    return;
+  }
+
+  if (location.hash === '#admin') {
+    // Refresh emailVerified from Firebase before allowing the admin panel.
+    try {
+      const fresh = await backend.reloadUser();
+      if (epoch !== undefined && epoch !== authEpoch) return;
+      if (fresh) state.user = { ...state.user, ...fresh };
+    } catch {
+      // Offline or reload failure: keep the current user snapshot.
+    }
+
+    if (!state.isAdmin) {
+      showToast('مش مسموح لك بالدخول للوحة التحكم', 'error');
+      clearAdminHash();
+      updateHomeHeader();
+      renderChannelLists();
+      showScreen('home');
+      return;
+    }
+    if (!state.user.emailVerified) {
+      showToast('لازم تأكد إيميلك الأول', 'error');
+      clearAdminHash();
+      updateHomeHeader();
+      renderChannelLists();
+      showScreen('home');
+      return;
+    }
+    updateHomeHeader();
+    showScreen('admin');
+    renderAdminChannels();
+    return;
+  }
+
+  updateHomeHeader();
+  renderChannelLists();
+  showScreen('home');
+}
+
+function updateHomeHeader() {
+  const user = state.user;
+  els.homeUserEmail.textContent = user ? user.email || '' : '';
+  els.verifyNotice.hidden = !(user && !user.emailVerified);
+  els.adminOpenBtn.hidden = !(user && state.isAdmin);
+}
+
+// ---------------------------------------------------------------------------
+// Authentication flows
+// ---------------------------------------------------------------------------
+
+function setAuthMode(mode, moveFocus = false) {
+  state.authMode = mode;
+  const isLogin = mode === 'login';
+  const isRegister = mode === 'register';
+  const isForgot = mode === 'forgot';
+
+  els.tabLogin.classList.toggle('is-active', isLogin);
+  els.tabLogin.setAttribute('aria-selected', String(isLogin));
+  els.tabRegister.classList.toggle('is-active', isRegister);
+  els.tabRegister.setAttribute('aria-selected', String(isRegister));
+
+  els.loginForm.hidden = !isLogin;
+  els.registerForm.hidden = !isRegister;
+  els.forgotForm.hidden = !isForgot;
+
+  els.authTabs.hidden = isForgot;
+  els.authDivider.hidden = isForgot;
+  els.googleBtn.hidden = isForgot;
+
+  hideFormMessage(els.loginMessage);
+  hideFormMessage(els.registerMessage);
+  hideFormMessage(els.forgotMessage);
+  hideFormMessage(els.authGlobalMessage);
+
+  if (moveFocus) {
+    if (isLogin) els.loginEmail.focus();
+    else if (isRegister) els.registerEmail.focus();
+    else els.forgotEmail.focus();
+  }
+}
+
+async function handleLoginSubmit(event) {
+  event.preventDefault();
+  hideFormMessage(els.loginMessage);
+
+  const email = els.loginEmail.value.trim();
+  const password = els.loginPassword.value;
+  if (!email) {
+    showFormMessage(els.loginMessage, 'اكتب الإيميل');
+    els.loginEmail.focus();
+    return;
+  }
+  if (!isValidEmail(email)) {
+    showFormMessage(els.loginMessage, 'اكتب إيميل صحيح');
+    els.loginEmail.focus();
+    return;
+  }
+  if (!password) {
+    showFormMessage(els.loginMessage, 'اكتب الباسورد');
+    els.loginPassword.focus();
+    return;
+  }
+
+  setBusy(els.loginSubmit, true);
+  try {
+    await backend.signInWithEmail(email, password);
+    els.loginForm.reset();
+  } catch (error) {
+    showFormMessage(els.loginMessage, authErrorMessage(error));
+  } finally {
+    setBusy(els.loginSubmit, false);
+  }
+}
+
+async function handleRegisterSubmit(event) {
+  event.preventDefault();
+  hideFormMessage(els.registerMessage);
+
+  const email = els.registerEmail.value.trim();
+  const password = els.registerPassword.value;
+  if (!email) {
+    showFormMessage(els.registerMessage, 'اكتب الإيميل');
+    els.registerEmail.focus();
+    return;
+  }
+  if (!isValidEmail(email)) {
+    showFormMessage(els.registerMessage, 'اكتب إيميل صحيح');
+    els.registerEmail.focus();
+    return;
+  }
+  if (password.length < PASSWORD_MIN_LENGTH) {
+    showFormMessage(els.registerMessage, `الباسورد لازم يكون ${PASSWORD_MIN_LENGTH} حروف على الأقل`);
+    els.registerPassword.focus();
+    return;
+  }
+
+  setBusy(els.registerSubmit, true);
+  try {
+    const result = await backend.signUp(email, password);
+    els.registerForm.reset();
+    if (result && result.verificationSent === false) {
+      showToast('الحساب اتعمل، بس إرسال إيميل التأكيد فشل. جرب تسجل خروج وتدخل تاني.', 'error');
+    }
+  } catch (error) {
+    showFormMessage(els.registerMessage, authErrorMessage(error));
+  } finally {
+    setBusy(els.registerSubmit, false);
+  }
+}
+
+async function handleForgotSubmit(event) {
+  event.preventDefault();
+  hideFormMessage(els.forgotMessage);
+
+  const email = els.forgotEmail.value.trim();
+  if (!email) {
+    showFormMessage(els.forgotMessage, 'اكتب الإيميل');
+    els.forgotEmail.focus();
+    return;
+  }
+  if (!isValidEmail(email)) {
+    showFormMessage(els.forgotMessage, 'اكتب إيميل صحيح');
+    els.forgotEmail.focus();
+    return;
+  }
+
+  // Same confirmation message whether the email exists or not (FR-AUTH-5).
+  const neutralMessage = 'لو الإيميل ده مسجل عندنا، هيوصلك عليه لينك إعادة تعيين الباسورد.';
+  setBusy(els.forgotSubmit, true);
+  try {
+    await backend.sendPasswordReset(email);
+    showFormMessage(els.forgotMessage, neutralMessage, 'success');
+  } catch (error) {
+    const code = error && error.code;
+    if (code === 'auth/user-not-found') {
+      showFormMessage(els.forgotMessage, neutralMessage, 'success');
+    } else {
+      showFormMessage(els.forgotMessage, authErrorMessage(error));
+    }
+  } finally {
+    setBusy(els.forgotSubmit, false);
+  }
+}
+
+async function handleGoogleSignIn() {
+  hideFormMessage(els.authGlobalMessage);
+  setBusy(els.googleBtn, true);
+  try {
+    await backend.signInWithGooglePopup();
+  } catch (error) {
+    const code = error && error.code;
+    if (GOOGLE_REDIRECT_FALLBACK_CODES.has(code)) {
+      // Popup was closed or blocked: fall back to redirect (FR-AUTH-4).
+      try {
+        showFormMessage(els.authGlobalMessage, 'جاري التحويل لصفحة Google…', 'success');
+        await backend.signInWithGoogleRedirect();
+      } catch (redirectError) {
+        showFormMessage(els.authGlobalMessage, authErrorMessage(redirectError));
+      }
+    } else {
+      showFormMessage(els.authGlobalMessage, authErrorMessage(error));
+    }
+  } finally {
+    setBusy(els.googleBtn, false);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Firestore channel subscription
+// ---------------------------------------------------------------------------
+
+function startChannelsSubscription() {
+  if (channelsUnsub) return;
+  if (state.channels.length === 0) state.channelsStatus = 'loading';
+  renderChannelLists();
+  renderAdminChannels();
+  channelsUnsub = backend.subscribeChannels(
+    (channels) => {
+      state.channels = Array.isArray(channels) ? channels : [];
+      state.channelsStatus = 'ready';
+      renderChannelLists();
+      renderAdminChannels();
+    },
+    () => {
+      state.channelsStatus = 'error';
+      renderChannelLists();
+      renderAdminChannels();
+    }
+  );
+}
+
+function restartChannelsSubscription() {
+  if (channelsUnsub) {
+    try {
+      channelsUnsub();
+    } catch {
+      // Ignore unsubscribe errors and simply resubscribe.
+    }
+    channelsUnsub = null;
+  }
+  state.channelsStatus = 'loading';
+  startChannelsSubscription();
+}
+
+// ---------------------------------------------------------------------------
+// live.json polling
+// ---------------------------------------------------------------------------
+
+async function loadLive() {
+  if (!state.user || !backend) return;
+  const token = ++liveFetchToken;
+  state.liveLoading = true;
+  setBusy(els.refreshLiveBtn, true);
+
+  try {
+    // Query string + no-store bypass any intermediate cache; the SW ignores it.
+    const response = await fetch(`live.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (!response.ok) throw new Error('live_http_error');
+    const data = await response.json();
+    if (token !== liveFetchToken) return;
+    state.liveData = data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+    state.liveAvailable = true;
+  } catch {
+    if (token !== liveFetchToken) return;
+    // FR-HOME-8: on failure show channels from the manual state only.
+    state.liveData = null;
+    state.liveAvailable = false;
+  } finally {
+    if (token === liveFetchToken) {
+      state.liveLoading = false;
+      setBusy(els.refreshLiveBtn, false);
+      renderChannelLists();
+      renderAdminChannels();
+    }
+  }
+}
+
+function teardownUserData() {
+  if (channelsUnsub) {
+    try {
+      channelsUnsub();
+    } catch {
+      // Ignore listener teardown errors.
+    }
+    channelsUnsub = null;
+  }
+  if (liveTimer !== null) {
+    clearInterval(liveTimer);
+    liveTimer = null;
+  }
+  liveFetchToken += 1;
+  state.liveLoading = false;
+  setBusy(els.refreshLiveBtn, false);
+}
+
+// ---------------------------------------------------------------------------
+// Rendering: home
+// ---------------------------------------------------------------------------
+
+function buildChannelCard(item) {
+  const { channel, state: liveState } = item;
+  const href = liveState.href;
+  const platform = PLATFORMS.includes(channel.platform) ? channel.platform : 'other';
+  const platformLabel = PLATFORM_LABELS[platform] || PLATFORM_LABELS.other;
+
+  // Only https links are rendered as anchors (section 8.3).
+  const card = document.createElement(href ? 'a' : 'div');
+  card.className = 'channel-card';
+  if (liveState.effectiveLive) card.classList.add('is-live');
+  if (!href) card.classList.add('is-static');
+  card.dataset.platform = platform;
+
+  if (href) {
+    card.href = href;
+    card.target = '_blank';
+    card.rel = 'noopener noreferrer';
+    card.setAttribute(
+      'aria-label',
+      `${channel.name || 'قناة'} على ${platformLabel}${liveState.effectiveLive ? ' - لايف دلوقتي' : ''} (يفتح في تبويب جديد)`
+    );
+  }
+
+  const top = document.createElement('div');
+  top.className = 'card-top';
+
+  const platformTag = document.createElement('span');
+  platformTag.className = 'platform-tag';
+  platformTag.textContent = platformLabel;
+  top.appendChild(platformTag);
+
+  if (liveState.effectiveLive) {
+    const badge = document.createElement('span');
+    badge.className = 'live-badge';
+    badge.textContent = 'LIVE';
+    top.appendChild(badge);
+  }
+
+  const name = document.createElement('span');
+  name.className = 'channel-name';
+  name.textContent = channel.name || '';
+
+  const cta = document.createElement('span');
+  cta.className = 'card-cta';
+  cta.textContent = liveState.effectiveLive ? 'افتح اللايف' : 'افتح القناة';
+  const arrow = document.createElement('span');
+  arrow.setAttribute('aria-hidden', 'true');
+  arrow.textContent = '↗';
+  cta.appendChild(arrow);
+
+  card.append(top, name, cta);
+  return card;
+}
+
+function getMergedChannels(now = Date.now()) {
+  // When live.json is unavailable, only manual live state is used.
+  return mergeChannels(state.channels, state.liveAvailable ? state.liveData : null, now);
+}
+
+function renderChannelLists() {
+  const now = Date.now();
+  const merged = getMergedChannels(now);
+  const liveChannels = merged.filter((item) => item.state.effectiveLive);
+
+  // Live section is visible only when at least one channel is live (FR-HOME-1).
+  els.liveSection.hidden = liveChannels.length === 0;
+  els.liveList.replaceChildren(...liveChannels.map(buildChannelCard));
+
+  els.liveUnavailable.hidden = state.liveAvailable;
+
+  const updatedMs = Date.parse(state.liveData && state.liveData.updatedAt);
+  if (state.liveAvailable && Number.isFinite(updatedMs)) {
+    const fresh = isLiveDataFresh(state.liveData, now);
+    els.liveStatusLine.textContent = `آخر تحديث لحالة اللايف: ${formatRelativeTime(updatedMs, now)}${
+      fresh ? '' : ' — البيانات قديمة، الحالة التلقائية متجاهلة'
+    }`;
+    els.liveStatusLine.hidden = false;
+  } else {
+    els.liveStatusLine.hidden = true;
+    els.liveStatusLine.textContent = '';
+  }
+
+  els.channelsLoading.hidden = state.channelsStatus !== 'loading';
+  els.channelsError.hidden = state.channelsStatus !== 'error';
+  els.channelsEmpty.hidden = !(state.channelsStatus === 'ready' && state.channels.length === 0);
+
+  if (state.channelsStatus === 'ready') {
+    els.channelsList.replaceChildren(...merged.map(buildChannelCard));
+    els.channelsList.hidden = merged.length === 0;
+  } else {
+    els.channelsList.replaceChildren();
+    els.channelsList.hidden = true;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Rendering: admin
+// ---------------------------------------------------------------------------
+
+function buildAdminItem(item) {
+  const { channel, state: liveState } = item;
+  const platform = PLATFORMS.includes(channel.platform) ? channel.platform : 'other';
+  const platformLabel = PLATFORM_LABELS[platform] || PLATFORM_LABELS.other;
+  const name = channel.name || '';
+
+  const li = document.createElement('li');
+  li.className = 'admin-item';
+  li.dataset.id = channel.id;
+
+  const heading = document.createElement('h3');
+  heading.className = 'admin-item-name';
+  heading.textContent = name;
+
+  const meta = document.createElement('p');
+  meta.className = 'admin-item-meta';
+  meta.textContent = `${platformLabel} • الترتيب: ${channel.order ?? '-'}`;
+
+  const urlEl = isSafeHttpsUrl(channel.url) ? document.createElement('a') : document.createElement('span');
+  urlEl.className = 'admin-item-url';
+  urlEl.textContent = channel.url || '';
+  if (urlEl.tagName === 'A') {
+    urlEl.href = channel.url.trim();
+    urlEl.target = '_blank';
+    urlEl.rel = 'noopener noreferrer';
+    urlEl.dir = 'ltr';
+  }
+
+  const statusRow = document.createElement('div');
+  statusRow.className = 'status-row';
+
+  const manualChip = document.createElement('span');
+  manualChip.className = `status-chip ${liveState.manualLive ? 'is-on' : 'is-off'}`;
+  manualChip.textContent = `يدوي: ${liveState.manualLive ? 'شغال' : 'مطفي'}`;
+
+  const autoText = !state.liveAvailable ? 'غير متاح' : liveState.autoLive ? 'لايف' : 'أوفلاين';
+  const autoChip = document.createElement('span');
+  autoChip.className = `status-chip ${liveState.autoLive ? 'is-live' : 'is-off'}`;
+  autoChip.textContent = `تلقائي: ${autoText}`;
+
+  const effectiveChip = document.createElement('span');
+  effectiveChip.className = `status-chip ${liveState.effectiveLive ? 'is-live' : 'is-off'}`;
+  effectiveChip.textContent = `فعلي: ${liveState.effectiveLive ? 'لايف' : 'أوفلاين'}`;
+
+  statusRow.append(manualChip, autoChip, effectiveChip);
+
+  const actions = document.createElement('div');
+  actions.className = 'admin-actions';
+
+  const toggleBtn = document.createElement('button');
+  toggleBtn.type = 'button';
+  toggleBtn.className = 'btn btn-toggle';
+  toggleBtn.dataset.action = 'toggle';
+  toggleBtn.setAttribute('aria-pressed', String(liveState.manualLive));
+  toggleBtn.setAttribute('aria-label', `${liveState.manualLive ? 'إيقاف' : 'تشغيل'} التشغيل اليدوي لقناة ${name}`);
+  toggleBtn.textContent = liveState.manualLive ? 'إيقاف شغال يدوي' : 'تشغيل شغال يدوي';
+
+  const editBtn = document.createElement('button');
+  editBtn.type = 'button';
+  editBtn.className = 'btn btn-secondary';
+  editBtn.dataset.action = 'edit';
+  editBtn.setAttribute('aria-label', `تعديل قناة ${name}`);
+  editBtn.textContent = 'تعديل';
+
+  const deleteBtn = document.createElement('button');
+  deleteBtn.type = 'button';
+  deleteBtn.className = 'btn btn-danger';
+  deleteBtn.dataset.action = 'delete';
+  deleteBtn.setAttribute('aria-label', `حذف قناة ${name}`);
+  deleteBtn.textContent = 'حذف';
+
+  actions.append(toggleBtn, editBtn, deleteBtn);
+  li.append(heading, meta, urlEl, statusRow, actions);
+  return li;
+}
+
+function renderAdminChannels() {
+  const merged = getMergedChannels(Date.now());
+  els.adminLoading.hidden = state.channelsStatus !== 'loading';
+  els.adminChannelsError.hidden = state.channelsStatus !== 'error';
+  els.adminEmpty.hidden = !(state.channelsStatus === 'ready' && merged.length === 0);
+
+  if (state.channelsStatus === 'ready') {
+    els.adminChannelsList.replaceChildren(...merged.map(buildAdminItem));
+  } else {
+    els.adminChannelsList.replaceChildren();
+  }
+}
+
+function clearChannelFormErrors() {
+  for (const errEl of els.channelForm.querySelectorAll('[data-error-for]')) {
+    errEl.textContent = '';
+    errEl.hidden = true;
+  }
+  for (const field of els.channelForm.querySelectorAll('[aria-invalid="true"]')) {
+    field.removeAttribute('aria-invalid');
+  }
+}
+
+function clearChannelFieldError(fieldName) {
+  const errEl = els.channelForm.querySelector(`[data-error-for="${CSS.escape(fieldName)}"]`);
+  if (errEl) {
+    errEl.textContent = '';
+    errEl.hidden = true;
+  }
+  const field = els.channelForm.elements.namedItem(fieldName);
+  if (field && typeof field.removeAttribute === 'function') {
+    field.removeAttribute('aria-invalid');
+  }
+}
+
+function showChannelFormErrors(errors) {
+  clearChannelFormErrors();
+  let firstInvalid = null;
+  for (const [fieldName, message] of Object.entries(errors)) {
+    const errEl = els.channelForm.querySelector(
+      `[data-error-for="${CSS.escape(fieldName)}"]`
+    );
+    if (errEl) {
+      errEl.textContent = message;
+      errEl.hidden = false;
+    }
+    const field = els.channelForm.elements.namedItem(fieldName);
+    if (field && typeof field.setAttribute === 'function') {
+      field.setAttribute('aria-invalid', 'true');
+      if (!firstInvalid) firstInvalid = field;
+    }
+  }
+  if (firstInvalid) firstInvalid.focus();
+}
+
+function resetChannelForm() {
+  state.editingId = null;
+  els.channelForm.reset();
+  els.channelFormTitle.textContent = 'إضافة قناة جديدة';
+  els.channelSubmit.textContent = 'إضافة القناة';
+  els.channelCancelEdit.hidden = true;
+  clearChannelFormErrors();
+}
+
+function startEditChannel(channel) {
+  state.editingId = channel.id;
+  els.channelFormTitle.textContent = 'تعديل القناة';
+  els.channelName.value = channel.name || '';
+  els.channelPlatform.value = PLATFORMS.includes(channel.platform) ? channel.platform : '';
+  els.channelUrl.value = channel.url || '';
+  els.channelYoutubeId.value = channel.youtubeChannelId || '';
+  els.channelTwitchLogin.value = channel.twitchLogin || '';
+  els.channelKickSlug.value = channel.kickSlug || '';
+  els.channelOrder.value = channel.order ?? '';
+  els.channelSubmit.textContent = 'حفظ التعديلات';
+  els.channelCancelEdit.hidden = false;
+  clearChannelFormErrors();
+
+  if (typeof els.channelFormTitle.scrollIntoView === 'function') {
+    els.channelFormTitle.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  els.channelName.focus({ preventScroll: true });
+}
+
+async function handleChannelSubmit(event) {
+  event.preventDefault();
+  if (state.formBusy) return;
+
+  const rawOrder = els.channelOrder.value.trim();
+  const raw = {
+    name: els.channelName.value,
+    platform: els.channelPlatform.value,
+    url: els.channelUrl.value,
+    youtubeChannelId: els.channelYoutubeId.value,
+    twitchLogin: els.channelTwitchLogin.value,
+    kickSlug: els.channelKickSlug.value,
+    order: rawOrder === '' ? Number.NaN : Number(rawOrder),
+  };
+
+  const result = validateChannel(raw);
+  if (!result.valid) {
+    showChannelFormErrors(result.errors);
+    showToast('راجع الحقول المطلوبة', 'error');
+    return;
+  }
+
+  const fields = {
+    name: result.value.name,
+    platform: result.value.platform,
+    url: result.value.url,
+    order: result.value.order,
+  };
+  for (const key of OPTIONAL_CHANNEL_FIELDS) {
+    if (result.value[key] !== undefined) fields[key] = result.value[key];
+  }
+  const removeFields = OPTIONAL_CHANNEL_FIELDS.filter((key) => result.value[key] === undefined);
+
+  const editingId = state.editingId;
+  state.formBusy = true;
+  setBusy(els.channelSubmit, true);
+  try {
+    if (editingId) {
+      const exists = state.channels.some((channel) => channel.id === editingId);
+      if (!exists) {
+        showToast('القناة دي مش موجودة، جرب تحدّث الصفحة', 'error');
+        resetChannelForm();
+        return;
+      }
+      await backend.updateChannel(editingId, fields, removeFields);
+      showToast('تم حفظ التعديلات', 'success');
+    } else {
+      const id = generateUuid();
+      await backend.setChannel(id, fields);
+      showToast('تمت إضافة القناة', 'success');
+    }
+    resetChannelForm();
+  } catch (error) {
+    showToast(firestoreErrorMessage(error), 'error');
+  } finally {
+    state.formBusy = false;
+    setBusy(els.channelSubmit, false);
+  }
+}
+
+async function handleAdminListClick(event) {
+  const button = event.target.closest('button[data-action]');
+  if (!button) return;
+  const item = button.closest('li[data-id]');
+  if (!item) return;
+
+  const channel = state.channels.find((entry) => entry.id === item.dataset.id);
+  if (!channel) return;
+  const action = button.dataset.action;
+
+  if (action === 'edit') {
+    startEditChannel(channel);
+    return;
+  }
+
+  if (action === 'toggle') {
+    const nextValue = !(channel.manualLive === true);
+    setBusy(button, true);
+    try {
+      await backend.setManualLive(channel.id, nextValue);
+      showToast(nextValue ? 'تم تشغيل اللايف اليدوي' : 'تم إيقاف اللايف اليدوي', 'success');
+    } catch (error) {
+      showToast(firestoreErrorMessage(error), 'error');
+    } finally {
+      setBusy(button, false);
+    }
+    return;
+  }
+
+  if (action === 'delete') {
+    const confirmed = window.confirm(`متأكد إنك عايز تحذف قناة "${channel.name}"؟`);
+    if (!confirmed) return;
+    setBusy(button, true);
+    try {
+      await backend.deleteChannel(channel.id);
+      showToast('تم حذف القناة', 'success');
+      if (state.editingId === channel.id) resetChannelForm();
+    } catch (error) {
+      showToast(firestoreErrorMessage(error), 'error');
+      setBusy(button, false);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Auth state lifecycle
+// ---------------------------------------------------------------------------
+
+async function onAuthUser(user) {
+  const epoch = ++authEpoch;
+
+  if (!user) {
+    teardownUserData();
+    currentUid = null;
+    state.user = null;
+    state.isAdmin = false;
+    state.channels = [];
+    state.channelsStatus = 'idle';
+    state.liveData = null;
+    state.liveAvailable = true;
+    state.editingId = null;
+    state.formBusy = false;
+    setBusy(els.channelSubmit, false);
+
+    resetChannelForm();
+    clearAdminHash();
+    els.loginForm.reset();
+    els.registerForm.reset();
+    els.forgotForm.reset();
+    setAuthMode('login');
+    updateHomeHeader();
+    renderChannelLists();
+    renderAdminChannels();
+    showScreen('auth');
+
+    if (pendingAuthError) {
+      showFormMessage(els.authGlobalMessage, pendingAuthError);
+      pendingAuthError = null;
+    }
+    return;
+  }
+
+  const isNewUser = currentUid !== user.uid;
+  currentUid = user.uid;
+  state.user = user;
+
+  if (isNewUser) {
+    if (channelsUnsub) {
+      try {
+        channelsUnsub();
+      } catch {
+        // Ignore listener teardown errors.
+      }
+      channelsUnsub = null;
+    }
+    if (liveTimer !== null) {
+      clearInterval(liveTimer);
+      liveTimer = null;
+    }
+    liveFetchToken += 1;
+    state.liveLoading = false;
+    state.channels = [];
+    state.channelsStatus = 'loading';
+    state.isAdmin = false;
+    state.editingId = null;
+    state.liveData = null;
+    state.liveAvailable = true;
+    resetChannelForm();
+  }
+
+  updateHomeHeader();
+  startChannelsSubscription();
+  if (liveTimer === null) {
+    loadLive();
+    liveTimer = setInterval(() => {
+      if (state.user) loadLive();
+    }, LIVE_POLL_INTERVAL_MS);
+  }
+
+  // Admin status comes only from the `admins` collection (section 7.2).
+  let admin = false;
+  try {
+    admin = await backend.isAdmin(user.uid);
+  } catch {
+    admin = false;
+  }
+  if (epoch !== authEpoch) return;
+  state.isAdmin = admin;
+  updateHomeHeader();
+  await route(epoch);
+}
+
+// ---------------------------------------------------------------------------
+// Account actions, offline state and PWA
+// ---------------------------------------------------------------------------
+
+async function handleLogout() {
+  if (!backend) return;
+  try {
+    await backend.signOut();
+  } catch (error) {
+    showToast(authErrorMessage(error), 'error');
+  }
+}
+
+async function handleDeleteAccount() {
+  if (!backend || !state.user) return;
+  const confirmed = window.confirm(
+    'متأكد إنك عايز تحذف حسابك نهائيًا؟ الخطوة دي مش ممكن التراجع عنها.'
+  );
+  if (!confirmed) return;
+  setBusy(els.deleteAccountBtn, true);
+  try {
+    await backend.deleteAccount();
+    showToast('تم حذف حسابك', 'success');
+  } catch (error) {
+    showToast(authErrorMessage(error), 'error');
+  } finally {
+    setBusy(els.deleteAccountBtn, false);
+  }
+}
+
+function updateOnlineStatus() {
+  els.offlineBanner.hidden = navigator.onLine !== false;
+}
+
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  const start = () => {
+    navigator.serviceWorker
+      .register('./sw.js', { scope: './', updateViaCache: 'none' })
+      .catch(() => {
+        // Registration may fail on file:// or private mode; the app still works.
+      });
+  };
+  if (document.readyState === 'complete') start();
+  else window.addEventListener('load', start, { once: true });
+}
+
+function showFatal(message) {
+  els.loadingScreen.hidden = false;
+  els.loadingScreen.replaceChildren();
+  const text = document.createElement('p');
+  text.className = 'notice notice-error';
+  text.textContent = message;
+  els.loadingScreen.appendChild(text);
+}
+
+// ---------------------------------------------------------------------------
+// Event binding and boot
+// ---------------------------------------------------------------------------
+
+function bindEvents() {
+  // Auth screen
+  els.tabLogin.addEventListener('click', () => setAuthMode('login', true));
+  els.tabRegister.addEventListener('click', () => setAuthMode('register', true));
+  els.forgotLink.addEventListener('click', () => setAuthMode('forgot', true));
+  els.forgotBack.addEventListener('click', () => setAuthMode('login', true));
+  els.loginForm.addEventListener('submit', handleLoginSubmit);
+  els.registerForm.addEventListener('submit', handleRegisterSubmit);
+  els.forgotForm.addEventListener('submit', handleForgotSubmit);
+  els.googleBtn.addEventListener('click', handleGoogleSignIn);
+
+  // Home screen
+  els.refreshLiveBtn.addEventListener('click', () => loadLive());
+  els.adminOpenBtn.addEventListener('click', () => {
+    location.hash = '#admin';
+  });
+  els.logoutBtn.addEventListener('click', handleLogout);
+  els.retryChannelsBtn.addEventListener('click', restartChannelsSubscription);
+  els.deleteAccountBtn.addEventListener('click', handleDeleteAccount);
+
+  // Admin screen
+  els.adminBackBtn.addEventListener('click', () => {
+    clearAdminHash();
+    route();
+  });
+  els.adminLogoutBtn.addEventListener('click', handleLogout);
+  els.channelForm.addEventListener('submit', handleChannelSubmit);
+  els.channelCancelEdit.addEventListener('click', resetChannelForm);
+  els.channelForm.addEventListener('input', (event) => {
+    const fieldName = event.target && event.target.name;
+    if (fieldName) clearChannelFieldError(fieldName);
+  });
+  els.channelForm.addEventListener('change', (event) => {
+    const fieldName = event.target && event.target.name;
+    if (fieldName) clearChannelFieldError(fieldName);
+  });
+  els.adminChannelsList.addEventListener('click', handleAdminListClick);
+  els.adminRetryChannelsBtn.addEventListener('click', restartChannelsSubscription);
+
+  // Routing
+  window.addEventListener('hashchange', () => {
+    route();
+  });
+
+  // Offline detection
+  window.addEventListener('offline', () => {
+    updateOnlineStatus();
+    if (state.user) loadLive();
+  });
+  window.addEventListener('online', () => {
+    updateOnlineStatus();
+    if (state.user) loadLive();
+  });
+}
+
+async function init() {
+  bindEvents();
+  updateOnlineStatus();
+  registerServiceWorker();
+
+  try {
+    backend = await createBackend();
+  } catch (error) {
+    if (error && error.code === 'app/config-missing') {
+      showFatal('إعدادات Firebase لسه مش مضبوطة. عدّل ملف config.js بإعدادات المشروع الأول.');
+    } else {
+      showFatal('حصل خطأ في تحميل التطبيق، جرب تحديث الصفحة.');
+    }
+    return;
+  }
+
+  try {
+    await backend.getRedirectResult();
+  } catch (error) {
+    pendingAuthError = authErrorMessage(error);
+  }
+
+  backend.onAuthChange((user) => {
+    onAuthUser(user).catch(() => {
+      showToast('حصل خطأ، جرب تحديث الصفحة', 'error');
+    });
+  });
+}
+
+init();

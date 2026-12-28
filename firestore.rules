@@ -1,0 +1,29 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAdmin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function validChannel(d) {
+      return d.name is string && d.name.size() >= 1 && d.name.size() <= 60
+        && d.platform in ['youtube','twitch','kick','tiktok','facebook','instagram','other']
+        && d.url is string && d.url.matches('^https://.+')
+        && d.order is int && d.order >= 0 && d.order <= 999
+        && d.manualLive is bool;
+    }
+
+    match /channels/{channelId} {
+      allow read: if true;
+      allow create, update: if isAdmin() && validChannel(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /admins/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+  }
+}
