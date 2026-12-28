@@ -1,16 +1,15 @@
 // Public Firebase web configuration.
 // These values are NOT secrets: Firebase web config is safe to publish, and
 // access is enforced by Firestore Security Rules.
-// Replace every placeholder with the values from:
-// Firebase Console > Project settings > General > Your apps > Web app.
+// Source: Firebase project "yousef-live-hub" > Project settings > General > Your apps > Web app.
 
 export const firebaseConfig = {
-  apiKey: 'YOUR_FIREBASE_API_KEY',
-  authDomain: 'YOUR_PROJECT_ID.firebaseapp.com',
-  projectId: 'YOUR_PROJECT_ID',
-  storageBucket: 'YOUR_PROJECT_ID.appspot.com',
-  messagingSenderId: 'YOUR_MESSAGING_SENDER_ID',
-  appId: 'YOUR_APP_ID',
+  apiKey: 'AIzaSyAibhm5iIY2UGs_mdFHiNiqxT05RDTdT2M',
+  authDomain: 'yousef-live-hub.firebaseapp.com',
+  projectId: 'yousef-live-hub',
+  storageBucket: 'yousef-live-hub.firebasestorage.app',
+  messagingSenderId: '674680368211',
+  appId: '1:674680368211:web:fc03be36bb1f666363eaa6',
 };
 
 // Firebase JS SDK version loaded dynamically from gstatic (no build step).
