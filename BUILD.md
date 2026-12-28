@@ -2,7 +2,9 @@
 
 خطوات تشغيل ونشر **Yousef Live Hub** بتكلفة صفر جنيه على الخطط المجانية.
 
-## الحالة الحالية (الإصدار 2.2 — منشور ويعمل)
+## الحالة الحالية (الإصدار 2.3 — منشور ويعمل)
+
+> **جديد في 2.3:** قناتان افتراضيتان مدمجتان في التطبيق (`default-channels.mjs`): «تيك توك 2» (`https://www.tiktok.com/@mgrim.ci9`) و«واتساب» (`https://whatsapp.com/channel/0029VbDIKA8CcW4gzBUFFx3B`). بيظهروا تلقائيًا مع قنوات Firestore في الرئيسية وصفحة الهبوط من غير أي تعديل في قاعدة البيانات أو الصلاحيات. لو الأدمن أضاف قناة من لوحة التحكم بنفس الرابط، نسخة Firestore بتحل محل الافتراضية تلقائيًا (مقارنة الرابط بتتجاهل `?query` و`#hash` والـ `/` الأخيرة). الملف الجديد مضاف لـ `APP_SHELL` في `sw.js` ولقائمة `FILES` في `scripts/build-native.mjs`.
 
 > **جديد في 2.2.1:** دعم عرض قناة الواتساب بأيقونة ولون WhatsApp تلقائيًا عند حفظها كـ `other` (رابط `wa.me` أو `whatsapp.com/channel/...`)، وتأكيد دعم أكثر من قناة TikTok في نفس الوقت (كل قناة بحالة لايف مستقلة)، مع تحديث خيار المنصة في فورم الأدمن إلى «أخرى (واتساب / ديسكورد)».
 
@@ -161,7 +163,7 @@ npm run tauri:build      # يبني تطبيق Windows (EXE/MSI) في src-tauri/
 - **Firebase Auth على الموبايل:** سجّل الدخول بالإيميل/الباسورد يشتغل مباشرة. دخول Google داخل WebView على iOS/Android قد يحتاج إضافة Capacitor plugin مثل `@capacitor-firebase/authentication` أو `@capacitor/browser` لتفادي حظر النوافذ المنبثقة (يحتاج أيضًا `google-services.json` و`GoogleService-Info.plist`).
 - **نطاقات Firebase Authorized domains:** أضف `localhost` لو مش موجود (لـ Capacitor Android) وإن لزم أضف النطاق المخصص.
 - **تحديث الأصول:** بعد أي تعديل في ملفات الويب شغّل `npm run cap:sync` قبل بناء Android/iOS، و`npm run tauri:build` لسطح المكتب. بعد أي تعديل في الهوية البصرية شغّل `npm run assets:generate` (يولّد أيضًا `assets/` و`store/` ويحدّث أيقونات Android/iOS وشاشات البداية).
-- **إصدارات التطبيقات:** الإصدار الحالي `2.2.1` في `package.json` و`src-tauri/tauri.conf.json` و`src-tauri/Cargo.toml` (و`Cargo.lock` بعد البناء) و`android/app/build.gradle` (`versionName "2.2.1"` / `versionCode 4`) و`ios/App/App.xcodeproj/project.pbxproj` (`MARKETING_VERSION = 2.2.1` / `CURRENT_PROJECT_VERSION = 4`). ارفع `CACHE_VERSION` في `sw.js` مع كل إصدار ويب جديد.
+- **إصدارات التطبيقات:** الإصدار الحالي `2.3.0` في `package.json` و`src-tauri/tauri.conf.json` و`src-tauri/Cargo.toml` (و`Cargo.lock` بعد البناء) و`android/app/build.gradle` (`versionName "2.3.0"` / `versionCode 5`) و`ios/App/App.xcodeproj/project.pbxproj` (`MARKETING_VERSION = 2.3.0` / `CURRENT_PROJECT_VERSION = 5`). ارفع `CACHE_VERSION` في `sw.js` مع كل إصدار ويب جديد.
 - **التوقيع:** مثبّتات Windows الحالية غير موقّعة (تحذير SmartScreen متوقع). Android يحتاج keystore خاص بك، وiOS يحتاج فريق Apple Developer.
 
 ## 11. تثبيت PWA على الأجهزة
@@ -172,7 +174,7 @@ npm run tauri:build      # يبني تطبيق Windows (EXE/MSI) في src-tauri/
 
 > ملاحظة: تنبيهات اللايف تعمل والتطبيق مفتوح فقط (Notification API + Service Worker محليًا). الإشعارات والتطبيق مغلق تحتاج FCM/APNs + Cloud Function، وهي غير منفذة حاليًا.
 
-## 12. جاهزية التوزيع والإصدار 2.2
+## 12. جاهزية التوزيع والإصدار 2.3
 
 ### تم محليًا
 
@@ -182,8 +184,9 @@ npm run tauri:build      # يبني تطبيق Windows (EXE/MSI) في src-tauri/
 - صور متاجر: أيقونة 512، أيقونة 1024، Feature Graphic 1024×500، ولقطات شاشة عربية (داكن/فاتح) للهاتف والتابلت وسطح المكتب في `store/screenshots/` (مضافة في `manifest.json`).
 - صفحة شروط الاستخدام + تحديث سياسة الخصوصية + ربطهما في التطبيق.
 - نصوص النشر واستبيانات Data Safety / App Privacy في [store/STORE_LISTING.md](store/STORE_LISTING.md).
+- القنوات الافتراضية المدمجة (2.3): «تيك توك 2» و«واتساب» تظهر تلقائيًا مع قنوات Firestore، وقناة Firestore بنفس الرابط تحل محلها تلقائيًا.
 - الصفحة الرئيسية الجديدة (2.2) مع شريط التنقل السفلي وبطاقات القنوات المطوّرة (وتظهر الديسكورد بأيقونتها ولونها البنفسجي)، مع اختبارات e2e إضافية لشريط التنقل وصلاحيات الأدمن.
-- اختبارات الوحدة وPlaywright (بما فيها صفحة الشروط والوضع الفاتح/الداكن وشريط التنقل) ناجحة، وبناء Tauri 2.2.1 ينتج MSI + NSIS.
+- اختبارات الوحدة وPlaywright (بما فيها صفحة الشروط والوضع الفاتح/الداكن وشريط التنقل والقنوات الافتراضية) ناجحة، وبناء Tauri 2.3.0 ينتج MSI + NSIS.
 
 ### متبقٍ (يتطلب حساب أو جهازًا من عندك)
 

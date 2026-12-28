@@ -1,4 +1,4 @@
-# حزمة التوزيع والمتاجر — Yousef Live Hub v2.2
+# حزمة التوزيع والمتاجر — Yousef Live Hub v2.3
 
 هذا الملف فيه كل النصوص والبيانات الجاهزة للنشر على Google Play وApp Store وMicrosoft Store،
 بالإضافة لقائمة الخطوات المتبقية اللي محتاجة حساب/جهاز من عندك.
@@ -11,7 +11,7 @@
 | الاسم الكامل | يوسف لايف هب — Yousef Live Hub |
 | الاسم المختصر (30 حرف) | Yousef Live Hub |
 | App ID / Package | `com.yousefmagdy.livehub` |
-| الإصدار | `2.2.1` (Android versionCode `4`، iOS build `4`) |
+| الإصدار | `2.3.0` (Android versionCode `5`، iOS build `5`) |
 | التصنيف | Entertainment / Social |
 | الموقع الرسمي | https://yousefmagdy51.github.io/yousef-live-hub/ |
 | سياسة الخصوصية | https://yousefmagdy51.github.io/yousef-live-hub/privacy.html |

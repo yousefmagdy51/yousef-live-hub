@@ -14,6 +14,7 @@ const FILES = [
   'style.css',
   'app.js',
   'config.js',
+  'default-channels.mjs',
   'theme-init.js',
   'manifest.json',
   'privacy.html',

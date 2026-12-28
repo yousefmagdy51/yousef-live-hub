@@ -13,6 +13,7 @@ import {
   validateChannel,
 } from './scripts/lib/validate.mjs';
 import { mergeChannels, isLiveDataFresh } from './scripts/lib/merge.mjs';
+import { DEFAULT_CHANNELS } from './default-channels.mjs';
 
 // ---------------------------------------------------------------------------
 // DOM references
@@ -104,6 +105,8 @@ const els = {
   adminChannelsError: $('admin-channels-error'),
   adminRetryChannelsBtn: $('admin-retry-channels-btn'),
   adminEmpty: $('admin-empty'),
+  adminDefaultsNote: $('admin-defaults-note'),
+  adminDefaultsList: $('admin-defaults-list'),
   adminChannelsList: $('admin-channels-list'),
 
   // Admin stats
@@ -1186,9 +1189,44 @@ function buildChannelCard(item) {
   return card;
 }
 
+// Normalize a channel URL for built-in vs Firestore de-duplication. Query
+// strings, hashes, trailing slashes and letter case in the host are ignored.
+function normalizeChannelUrl(raw) {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (!text) return '';
+  try {
+    const parsed = new URL(text);
+    const path = parsed.pathname.replace(/\/+$/, '');
+    return `${parsed.hostname.toLowerCase()}${path}`.toLowerCase();
+  } catch {
+    return text.toLowerCase().replace(/[?#].*$/, '').replace(/\/+$/, '');
+  }
+}
+
+// Built-in channels that are not overridden by a Firestore channel yet.
+function getActiveDefaultChannels() {
+  const stored = Array.isArray(state.channels) ? state.channels : [];
+  if (!Array.isArray(DEFAULT_CHANNELS) || DEFAULT_CHANNELS.length === 0) return [];
+  const storedIds = new Set(stored.map((channel) => channel && channel.id));
+  const storedUrls = new Set(
+    stored.map((channel) => normalizeChannelUrl(channel && channel.url)).filter(Boolean)
+  );
+  return DEFAULT_CHANNELS.filter((channel) => {
+    if (!channel || typeof channel !== 'object') return false;
+    if (storedIds.has(channel.id)) return false;
+    const urlKey = normalizeChannelUrl(channel.url);
+    return !urlKey || !storedUrls.has(urlKey);
+  });
+}
+
+function getDisplayChannels() {
+  const stored = Array.isArray(state.channels) ? state.channels : [];
+  return [...stored, ...getActiveDefaultChannels()];
+}
+
 function getMergedChannels(now = Date.now()) {
   // When live.json is unavailable, only manual live state is used.
-  return mergeChannels(state.channels, state.liveAvailable ? state.liveData : null, now);
+  return mergeChannels(getDisplayChannels(), state.liveAvailable ? state.liveData : null, now);
 }
 
 function renderChannelLists() {
@@ -1218,7 +1256,7 @@ function renderChannelLists() {
 
     els.channelsLoading.hidden = state.channelsStatus !== 'loading';
     els.channelsError.hidden = state.channelsStatus !== 'error';
-    els.channelsEmpty.hidden = !(state.channelsStatus === 'ready' && state.channels.length === 0);
+    els.channelsEmpty.hidden = !(state.channelsStatus === 'ready' && merged.length === 0);
 
     if (state.channelsStatus === 'ready') {
       els.channelsList.replaceChildren(...merged.map(buildChannelCard));
@@ -1361,10 +1399,24 @@ function buildAdminItem(item) {
 }
 
 function renderAdminChannels() {
-  const merged = getMergedChannels(Date.now());
+  // The dashboard manages Firestore channels only; built-in channels are listed
+  // in a separate read-only note (they are taken over once added here by URL).
+  const merged = mergeChannels(
+    state.channels,
+    state.liveAvailable ? state.liveData : null,
+    Date.now()
+  );
   els.adminLoading.hidden = state.channelsStatus !== 'loading';
   els.adminChannelsError.hidden = state.channelsStatus !== 'error';
   els.adminEmpty.hidden = !(state.channelsStatus === 'ready' && merged.length === 0);
+
+  if (els.adminDefaultsNote) {
+    const activeDefaults = state.channelsStatus === 'ready' ? getActiveDefaultChannels() : [];
+    els.adminDefaultsNote.hidden = activeDefaults.length === 0;
+    if (els.adminDefaultsList) {
+      els.adminDefaultsList.textContent = activeDefaults.map((channel) => channel.name).join('، ');
+    }
+  }
 
   if (state.channelsStatus === 'ready') {
     els.adminChannelsList.replaceChildren(...merged.map(buildAdminItem));

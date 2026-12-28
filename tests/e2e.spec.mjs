@@ -73,10 +73,21 @@ const emptyLive = () => ({ updatedAt: freshIso(), channels: {} });
 
 /**
  * Inject the fake backend and intercept live.json for this page.
+ * By default the built-in default channels are stubbed out so each test controls
+ * the exact channel list; pass `defaultChannels: true` to load the real ones.
  * Returns a controller to swap the live.json payload (null = HTTP 503).
  */
-async function setupApp(page, { seed = {}, live = emptyLive() } = {}) {
+async function setupApp(page, { seed = {}, live = emptyLive(), defaultChannels = false } = {}) {
   await page.addInitScript(installFakeBackend, seed);
+  if (!defaultChannels) {
+    await page.route('**/default-channels.mjs', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/javascript; charset=utf-8',
+        body: 'export const DEFAULT_CHANNELS = Object.freeze([]);',
+      });
+    });
+  }
   let payload = live;
   await page.route('**/live.json*', async (route) => {
     if (payload === null) {
@@ -235,6 +246,98 @@ test('a second TikTok channel and a WhatsApp link are supported alongside existi
   const other = cards.filter({ hasText: PLAIN_OTHER.name });
   await expect(other).toHaveAttribute('data-platform', 'other');
   await expect(other.locator('.platform-tag')).toHaveText('أخرى');
+});
+
+test('built-in TikTok and WhatsApp channels ship with the app and merge with Firestore channels', async ({ page }) => {
+  const BUILTIN_TIKTOK = { name: 'تيك توك 2', url: 'https://www.tiktok.com/@mgrim.ci9' };
+  const BUILTIN_WHATSAPP = {
+    name: 'واتساب',
+    url: 'https://whatsapp.com/channel/0029VbDIKA8CcW4gzBUFFx3B',
+  };
+  await setupApp(page, {
+    seed: { users: [USER, ADMIN], channels: [YT_CHANNEL, MANUAL_TIKTOK] },
+    defaultChannels: true,
+  });
+  await page.goto('/');
+
+  // Guests already see the merged list on the public landing preview.
+  const publicCards = page.locator('#public-channels-list .channel-card');
+  await expect(publicCards).toHaveCount(4);
+  await expect(publicCards.locator('.channel-name')).toHaveText([
+    YT_CHANNEL.name,
+    MANUAL_TIKTOK.name,
+    BUILTIN_TIKTOK.name,
+    BUILTIN_WHATSAPP.name,
+  ]);
+  await expect(publicCards.nth(1).locator('.platform-tag')).toHaveText('TikTok');
+  await expect(publicCards.nth(2).locator('.platform-tag')).toHaveText('TikTok');
+  await expect(publicCards.nth(2)).toHaveAttribute('data-platform', 'tiktok');
+  await expect(publicCards.nth(2)).toHaveAttribute('href', BUILTIN_TIKTOK.url);
+  await expect(publicCards.nth(3).locator('.platform-tag')).toHaveText('WhatsApp');
+  await expect(publicCards.nth(3)).toHaveAttribute('data-platform', 'whatsapp');
+  await expect(publicCards.nth(3)).toHaveAttribute('href', BUILTIN_WHATSAPP.url);
+
+  await loginAs(page, USER);
+  const cards = page.locator('#channels-list .channel-card');
+  await expect(cards).toHaveCount(4);
+  await expect(cards.locator('.channel-name')).toHaveText([
+    YT_CHANNEL.name,
+    MANUAL_TIKTOK.name,
+    BUILTIN_TIKTOK.name,
+    BUILTIN_WHATSAPP.name,
+  ]);
+  // Built-in channels are not live on their own; manual live stays per stored channel.
+  await expect(page.locator('#live-list .channel-card')).toHaveCount(1);
+  await expect(cards.filter({ hasText: BUILTIN_TIKTOK.name })).not.toHaveClass(/is-live/);
+  await expect(cards.filter({ hasText: BUILTIN_WHATSAPP.name })).not.toHaveClass(/is-live/);
+  await logout(page);
+
+  // The admin dashboard lists Firestore channels only and explains the built-ins.
+  await loginAs(page, ADMIN);
+  await page.locator('#admin-open-btn').click();
+  await expect(page.locator('#admin-screen')).toBeVisible();
+  await expect(page.locator('#admin-channels-list .admin-item')).toHaveCount(2);
+  await expect(page.locator('#admin-defaults-note')).toBeVisible();
+  await expect(page.locator('#admin-defaults-list')).toContainText(BUILTIN_TIKTOK.name);
+  await expect(page.locator('#admin-defaults-list')).toContainText(BUILTIN_WHATSAPP.name);
+});
+
+test('a Firestore channel replaces the built-in channel with the same URL', async ({ page }) => {
+  const FIRESTORE_TIKTOK = {
+    id: 'ch-firestore-tiktok-2',
+    name: 'تيك توك الجديد',
+    platform: 'tiktok',
+    // Same link the admin received, including tracking query parameters.
+    url: 'https://www.tiktok.com/@mgrim.ci9?is_from_webapp=1&sender_device=pc',
+    order: 25,
+  };
+  const FIRESTORE_WHATSAPP = {
+    id: 'ch-firestore-whatsapp',
+    name: 'جروب الواتساب',
+    platform: 'other',
+    url: 'https://WhatsApp.com/channel/0029VbDIKA8CcW4gzBUFFx3B/',
+    order: 35,
+  };
+  await setupApp(page, {
+    seed: { users: [USER], channels: [YT_CHANNEL, FIRESTORE_TIKTOK, FIRESTORE_WHATSAPP] },
+    defaultChannels: true,
+  });
+  await page.goto('/');
+
+  const publicCards = page.locator('#public-channels-list .channel-card');
+  await expect(publicCards).toHaveCount(3);
+  await expect(publicCards.locator('.channel-name')).toHaveText([
+    YT_CHANNEL.name,
+    FIRESTORE_TIKTOK.name,
+    FIRESTORE_WHATSAPP.name,
+  ]);
+  await expect(publicCards.nth(2).locator('.platform-tag')).toHaveText('WhatsApp');
+
+  await loginAs(page, USER);
+  const cards = page.locator('#channels-list .channel-card');
+  await expect(cards).toHaveCount(3);
+  await expect(cards.filter({ hasText: 'تيك توك 2' })).toHaveCount(0);
+  await expect(cards.filter({ hasText: 'واتساب' })).toHaveCount(1);
 });
 
 test('switching to register creates an account and shows the verification notice', async ({ page }) => {
@@ -875,6 +978,7 @@ test('closing the Google popup falls back to redirect sign-in', async ({ page })
 test('service worker serves the cached app offline and never caches live.json', async ({ page, context }) => {
   const live = await setupApp(page, {
     seed: { users: [USER], channels: [YT_CHANNEL] },
+    defaultChannels: true,
   });
   await page.goto('/');
   await expect(page.locator('#auth-screen')).toBeVisible();
@@ -886,7 +990,8 @@ test('service worker serves the cached app offline and never caches live.json', 
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
 
   await loginAs(page, USER);
-  await expect(page.locator('#channels-list .channel-card')).toHaveCount(1);
+  // The seeded Firestore channel plus the two built-in default channels.
+  await expect(page.locator('#channels-list .channel-card')).toHaveCount(3);
 
   // Cache Storage holds the app shell and never live.json or cross-origin URLs.
   const cachedUrls = await page.evaluate(async () => {
@@ -899,6 +1004,7 @@ test('service worker serves the cached app offline and never caches live.json', 
     return urls;
   });
   expect(cachedUrls.some((url) => url.endsWith('/app.js'))).toBe(true);
+  expect(cachedUrls.some((url) => url.endsWith('/default-channels.mjs'))).toBe(true);
   expect(cachedUrls.some((url) => url.endsWith('/style.css'))).toBe(true);
   expect(cachedUrls.some((url) => url.endsWith('/index.html') || url.endsWith(':4173/'))).toBe(true);
   expect(cachedUrls.some((url) => url.includes('live.json'))).toBe(false);
@@ -914,8 +1020,12 @@ test('service worker serves the cached app offline and never caches live.json', 
   await expect(page.locator('#offline-banner')).toHaveText('أنت أوفلاين');
   await expect(page.locator('#home-screen')).toBeVisible();
   await expect(page.locator('#home-user-email')).toHaveText(USER.email);
-  await expect(page.locator('#channels-list .channel-card')).toHaveCount(1);
-  await expect(page.locator('#channels-list .channel-name')).toHaveText(YT_CHANNEL.name);
+  await expect(page.locator('#channels-list .channel-card')).toHaveCount(3);
+  await expect(page.locator('#channels-list .channel-name')).toHaveText([
+    YT_CHANNEL.name,
+    'تيك توك 2',
+    'واتساب',
+  ]);
   await expect(page.locator('#live-unavailable')).toBeVisible();
   await expect(page.locator('#live-section')).toBeHidden();
 
