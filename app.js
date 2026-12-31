@@ -892,7 +892,7 @@ async function route(epoch) {
     }
 
     if (!state.isAdmin) {
-      showToast('???? ?????? ????? ?????? ???', 'error');
+      showToast('مش مسموح لك بالدخول للوحة التحكم', 'error');
       clearRouteHash();
       updateHomeHeader();
       renderChannelLists();
@@ -900,7 +900,7 @@ async function route(epoch) {
       return;
     }
     if (!state.user.emailVerified) {
-      showToast('???? ???? ??????? ?????', 'error');
+      showToast('لازم تأكد إيميلك الأول', 'error');
       clearRouteHash();
       updateHomeHeader();
       renderChannelLists();
@@ -1205,6 +1205,7 @@ async function loadLive() {
 }
 
 function teardownUserData() {
+  stopChatSubscriptions();
   if (channelsUnsub) {
     try {
       channelsUnsub();
@@ -1952,6 +1953,7 @@ async function onAuthUser(user) {
   state.user = user;
 
   if (isNewUser) {
+    stopChatSubscriptions();
     if (channelsUnsub) {
       try {
         channelsUnsub();
@@ -2043,7 +2045,7 @@ function notifyUpdateAvailable() {
   if (Notification.permission !== 'granted') return;
   try {
     const n = new Notification('Yousef Live Hub', {
-      body: '?? ????? ???? ???? ? ???? ???????? ????? "????? ????".',
+      body: 'في تحديث جديد للبرنامج. اضغط "تحديث الآن" لتشغيله.',
       icon: './icons/icon-192.png',
       tag: 'ylh-app-update',
       renotify: true,
@@ -2059,10 +2061,10 @@ function notifyUpdateAvailable() {
 
 function showAppUpdateBanner(onAccept) {
   if (els.updateBannerText) {
-    els.updateBannerText.textContent = '?? ????? ???? ???????? ????.';
+    els.updateBannerText.textContent = 'في تحديث جديد للبرنامج جاهز.';
   }
   if (els.updateBannerLink) {
-    els.updateBannerLink.textContent = '????? ????';
+    els.updateBannerLink.textContent = 'تحديث الآن';
     els.updateBannerLink.href = '#';
     els.updateBannerLink.onclick = (e) => {
       e.preventDefault();
@@ -2148,7 +2150,7 @@ function registerServiceWorker() {
   else window.addEventListener('load', start, { once: true });
 }
 
-const APP_VERSION = '2.4.3';
+const APP_VERSION = '2.4.4';
 const APP_RELEASE_URL = 'https://github.com/yousefmagdy51/yousef-live-hub/releases/latest';
 
 function isNativeDesktop() {
@@ -2186,18 +2188,18 @@ async function checkForAppUpdate() {
       ? data.url
       : APP_RELEASE_URL;
     if (els.updateBannerText) {
-      els.updateBannerText.textContent = `?? ????? ???? (${latest}) ???? ? ?????? ?????? ${APP_VERSION}.`;
+      els.updateBannerText.textContent = `في تحديث جديد (${latest}) متاح. عندك النسخة ${APP_VERSION}.`;
     }
     if (els.updateBannerLink) {
       // On web/PWA the same app updates by reloading the latest deployed version.
       // On native packaged apps, open the release page to download the update.
       if (isNativeApp()) {
         els.updateBannerLink.href = url;
-        els.updateBannerLink.textContent = '????? ???????';
+        els.updateBannerLink.textContent = 'تنزيل التحديث';
         els.updateBannerLink.onclick = null;
       } else {
         els.updateBannerLink.href = '#';
-        els.updateBannerLink.textContent = '????? ????';
+        els.updateBannerLink.textContent = 'تحديث الآن';
         els.updateBannerLink.onclick = (e) => {
           e.preventDefault();
           window.location.reload();
@@ -2245,7 +2247,7 @@ function startChatSubscriptions() {
   if (!chatMessagesUnsub) {
     chatMessagesUnsub = backend.subscribeChatMessages((items, error) => {
       if (error) {
-        if (els.chatError) { els.chatError.hidden = false; els.chatError.textContent = '????? ?? ????? ?????.'; }
+        if (els.chatError) { els.chatError.hidden = false; els.chatError.textContent = 'مشكلة في تحميل الشات.'; }
         return;
       }
       if (els.chatError) { els.chatError.hidden = true; els.chatError.textContent = ''; }
@@ -2288,17 +2290,17 @@ function renderChatState() {
   const isAdmin = Boolean(state.isAdmin);
   if (els.chatModeToggle) {
     els.chatModeToggle.hidden = !isAdmin;
-    els.chatModeToggle.textContent = chatMode === 'admins' ? '??? ?????: ?????? ???' : '??? ?????: ???? ????';
+    els.chatModeToggle.textContent = chatMode === 'admins' ? 'وضع الشات: الأدمن فقط' : 'وضع الشات: الكل يكتب';
   }
   if (els.chatModeNote) {
     if (!signedIn) {
-      els.chatModeNote.textContent = '???? ???? ???? ???? ????? ?? ?????.';
+      els.chatModeNote.textContent = 'سجّل دخول عشان تشوف وتكتب في الشات.';
     } else if (chatBanned) {
-      els.chatModeNote.textContent = '??? ????? ?? ?????.';
+      els.chatModeNote.textContent = 'أنت محظور من الشات.';
     } else if (chatMode === 'admins') {
-      els.chatModeNote.textContent = isAdmin ? '????? ??????: ?????? ??? ???? ????.' : '????? ??????: ?????? ??? ???? ???? (???? ???? ??).';
+      els.chatModeNote.textContent = isAdmin ? 'الوضع الحالي: الأدمن فقط يقدر يكتب.' : 'الوضع الحالي: الأدمن فقط يقدر يكتب (تقدر تقرأ بس).';
     } else {
-      els.chatModeNote.textContent = '?? ?? ????? ???? ???? ????.';
+      els.chatModeNote.textContent = 'أي حد مسجّل دخول يقدر يكتب.';
     }
   }
   if (els.chatGuestNotice) els.chatGuestNotice.hidden = signedIn;
@@ -2308,10 +2310,10 @@ function renderChatState() {
   if (els.chatInput) {
     els.chatInput.disabled = !canWrite;
     els.chatInput.placeholder = !signedIn
-      ? '???? ???? ???? ?????'
+      ? 'سجّل دخول عشان تكتب…'
       : chatBanned
-        ? '??? ????? ?? ???????'
-        : (!canWrite ? '??????? ?????? (?????? ???)' : '???? ??????');
+        ? 'أنت محظور من الكتابة'
+        : (!canWrite ? 'الكتابة مقفولة (الأدمن فقط)' : 'اكتب رسالة…');
   }
   if (els.chatSendBtn) els.chatSendBtn.disabled = !canWrite || chatSendBusy;
   if (els.chatForm) els.chatForm.classList.toggle('is-disabled', !canWrite);
@@ -2342,7 +2344,7 @@ function renderChatMessages() {
 
     const name = document.createElement('span');
     name.className = 'chat-msg-name';
-    name.textContent = msg.displayName || '???';
+    name.textContent = msg.displayName || 'عضو';
     head.appendChild(name);
 
     const time = document.createElement('span');
@@ -2357,7 +2359,7 @@ function renderChatMessages() {
       banBtn.dataset.action = 'ban-user';
       banBtn.dataset.uid = msg.uid;
       banBtn.dataset.name = msg.displayName || '';
-      banBtn.textContent = '???';
+      banBtn.textContent = 'حظر';
       head.appendChild(banBtn);
     }
 
@@ -2385,32 +2387,34 @@ function renderChat() {
 async function handleChatSubmit(event) {
   event.preventDefault();
   if (!state.user) {
-    showToast('???? ???? ?????', 'error');
+    showToast('سجّل دخول الأول', 'error');
     return;
   }
   if (chatBanned) {
-    showToast('??? ????? ?? ?????', 'error');
+    showToast('أنت محظور من الشات', 'error');
     return;
   }
   if (!canCurrentUserWriteChat()) {
-    showToast('??????? ?????? ?????? (?????? ???)', 'error');
+    showToast('الكتابة مقفولة دلوقتي (الأدمن فقط)', 'error');
     return;
   }
   const text = (els.chatInput ? els.chatInput.value : '').trim();
   if (!text) return;
   if (text.length > 500) {
-    showToast('??????? ????? (???? 500 ???)', 'error');
+    showToast('الرسالة طويلة (الحد 500 حرف)', 'error');
     return;
   }
   chatSendBusy = true;
   renderChatState();
   if (els.chatFormMessage) { els.chatFormMessage.textContent = ''; els.chatFormMessage.className = 'form-message'; }
   try {
+    const fallbackName = state.user.email ? state.user.email.split('@')[0] : 'عضو';
     await backend.sendChatMessage({
       text,
       uid: state.user.uid,
-      displayName: state.user.displayName || (state.user.email ? state.user.email.split('@')[0] : '???'),
-      photoURL: state.user.photoURL || '',
+      // Keep values within the Firestore rules limits (80 / 500 chars).
+      displayName: String(state.user.displayName || fallbackName).slice(0, 80),
+      photoURL: String(state.user.photoURL || '').slice(0, 500),
     });
     if (els.chatInput) {
       els.chatInput.value = '';
@@ -2436,7 +2440,7 @@ async function handleChatModeToggle() {
   if (els.chatModeToggle) els.chatModeToggle.disabled = true;
   try {
     await backend.setChatMode(next, state.user.uid);
-    showToast(next === 'admins' ? '??: ?????? ??? ????' : '??: ???? ???? ????', 'success');
+    showToast(next === 'admins' ? 'تم: الأدمن فقط يكتب' : 'تم: الكل يقدر يكتب', 'success');
   } catch (error) {
     showToast(firestoreErrorMessage(error), 'error');
   } finally {
@@ -2448,14 +2452,14 @@ async function handleChatMessagesClick(event) {
   const btn = event.target.closest('[data-action="ban-user"]');
   if (!btn || !state.isAdmin || !state.user) return;
   const uid = btn.getAttribute('data-uid');
-  const name = btn.getAttribute('data-name') || '????? ??';
+  const name = btn.getAttribute('data-name') || 'العضو ده';
   if (!uid || uid === state.user.uid) return;
-  const ok = window.confirm(`????? ??? ???? ???? "${name}" ?? ?????? ?? ????? ???? ????.`);
+  const ok = window.confirm(`متأكد إنك عايز تحظر "${name}" من الشات؟ مش هيقدر يكتب تاني.`);
   if (!ok) return;
   btn.disabled = true;
   try {
     await backend.banUser({ uid, displayName: name, adminUid: state.user.uid });
-    showToast('?? ??? ????? ?? ?????', 'success');
+    showToast('تم حظر العضو من الشات', 'success');
   } catch (error) {
     showToast(firestoreErrorMessage(error), 'error');
     btn.disabled = false;
@@ -2542,7 +2546,8 @@ function bindEvents() {
   }
   if (els.chatBackBtn) {
     els.chatBackBtn.addEventListener('click', () => {
-      goHome();
+      clearRouteHash();
+      route();
     });
   }
   if (els.chatForm) {

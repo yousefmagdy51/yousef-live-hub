@@ -279,11 +279,11 @@
       </button>
       <button id="bottom-nav-stats" class="bottom-nav-item" type="button" data-nav="stats" hidden>
         <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true"><path fill="currentColor" d="M5 20V10h3v10H5Zm5.5 0V4h3v16h-3ZM16 20v-7h3v7h-3Z"/></svg>
-        <span>??????????</span>
+        <span>الإحصائيات</span>
       </button>
       <button id="bottom-nav-chat" class="bottom-nav-item" type="button" data-nav="chat">
         <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true"><path fill="currentColor" d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H8l-4.6 3.8A1 1 0 0 1 1.8 20l.2-3V6a2 2 0 0 1 2-2Zm2 4v2h12V8H6Zm0 4v2h8v-2H6Z"/></svg>
-        <span>?????</span>
+        <span>الشات</span>
       </button></nav>
   </section>
 
@@ -299,11 +299,11 @@
           </span>
           <div class="brand-copy">
             <p class="brand-overline">Yousef Live Hub</p>
-            <h1 id="chat-title" class="brand-name">??? ???????</h1>
+            <h1 id="chat-title" class="brand-name">شات المجتمع</h1>
           </div>
         </div>
         <div class="topbar-actions">
-          <button id="chat-back-btn" class="btn btn-ghost btn-sm" type="button">?????? ????????</button>
+          <button id="chat-back-btn" class="btn btn-ghost btn-sm" type="button">العودة للرئيسية</button>
         </div>
       </div>
     </header>
@@ -312,31 +312,31 @@
       <div class="chat-panel">
         <div class="chat-panel-head">
           <div>
-            <p class="eyebrow">???????</p>
-            <h2 class="section-title">????? ?? ???????</h2>
-            <p id="chat-mode-note" class="muted chat-mode-note">????? ???? ??????</p>
+            <p class="eyebrow">المجتمع</p>
+            <h2 class="section-title">تكلّم مع الأعضاء</h2>
+            <p id="chat-mode-note" class="muted chat-mode-note">تحميل حالة الشات…</p>
           </div>
-          <button id="chat-mode-toggle" class="btn btn-secondary btn-sm" type="button" hidden>??? ?????: ????</button>
+          <button id="chat-mode-toggle" class="btn btn-secondary btn-sm" type="button" hidden>وضع الشات: الكل</button>
         </div>
 
-        <p id="chat-loading" class="muted" hidden>???? ????? ????????</p>
+        <p id="chat-loading" class="muted" hidden>جاري تحميل الرسائل…</p>
         <p id="chat-error" class="notice notice-error" role="alert" hidden></p>
-        <p id="chat-empty" class="empty-state" hidden>???? ????? ??? ? ???? ??????.</p>
-        <div id="chat-messages" class="chat-messages" aria-live="polite" aria-label="????? ?????"></div>
+        <p id="chat-empty" class="empty-state" hidden>مفيش رسايل لسه — ابدأ الكلام.</p>
+        <div id="chat-messages" class="chat-messages" aria-live="polite" aria-label="رسايل الشات"></div>
 
         <div id="chat-guest-notice" class="notice notice-warn" hidden>
-          ???? ???? ???? ???? ???? ????? ?? ?????.
+          سجّل دخول عشان تقدر تشوف وتكتب في الشات.
         </div>
         <div id="chat-banned-notice" class="notice notice-error" hidden>
-          ?? ???? ?? ?????. ???? ???? ??????? ?? ?? ????? ????.
+          تم حظرك من الشات. تقدر تشوف الرسايل بس مش هتقدر تكتب.
         </div>
 
         <form id="chat-form" class="chat-form" novalidate>
           <label class="field chat-field" for="chat-input">
-            <span class="sr-only">??????</span>
-            <input id="chat-input" name="message" type="text" maxlength="500" autocomplete="off" placeholder="???? ??????" />
+            <span class="sr-only">رسالتك</span>
+            <input id="chat-input" name="message" type="text" maxlength="500" autocomplete="off" placeholder="اكتب رسالة…" />
           </label>
-          <button id="chat-send-btn" class="btn btn-primary" type="submit">?????</button>
+          <button id="chat-send-btn" class="btn btn-primary" type="submit">إرسال</button>
         </form>
         <p id="chat-form-message" class="form-message" role="status" aria-live="polite"></p>
       </div>

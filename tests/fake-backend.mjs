@@ -42,6 +42,10 @@ export function installFakeBackend(seed = {}) {
       failChannels: seed.failChannels === true,
       failStats: seed.failStats === true,
       events: [],
+      chatMessages: [],
+      chatMode: seed.chatMode === 'admins' ? 'admins' : 'all',
+      chatBans: {},
+      chatSeq: 0,
     };
     for (const user of seed.users || []) {
       fresh.users.push({
@@ -97,6 +101,9 @@ export function installFakeBackend(seed = {}) {
 
   const authListeners = new Set();
   const channelListeners = new Set();
+  const chatMessageListeners = new Set();
+  const chatSettingsListeners = new Set();
+  const chatBanListeners = new Set();
 
   function currentUserRecord() {
     if (!db.sessionUid) return null;
@@ -144,6 +151,49 @@ export function installFakeBackend(seed = {}) {
       throw fail('permission-denied');
     }
     return user;
+  }
+
+  function requireSignedIn() {
+    const user = currentUserRecord();
+    if (!user) throw fail('permission-denied');
+    return user;
+  }
+
+  function chatMessagesArray() {
+    return db.chatMessages.map((message) => ({
+      ...clone({ ...message, createdAt: undefined }),
+      createdAt: new Date(message.createdAt),
+    }));
+  }
+
+  function emitChatMessages() {
+    for (const listener of [...chatMessageListeners]) {
+      try {
+        listener(chatMessagesArray(), null);
+      } catch {
+        // Ignore listener errors.
+      }
+    }
+  }
+
+  function emitChatSettings() {
+    for (const listener of [...chatSettingsListeners]) {
+      try {
+        listener({ mode: db.chatMode }, null);
+      } catch {
+        // Ignore listener errors.
+      }
+    }
+  }
+
+  function emitChatBans() {
+    for (const listener of [...chatBanListeners]) {
+      try {
+        listener(Boolean(db.chatBans[listener.uid]), null);
+      } catch {
+        // Ignore listener errors.
+      }
+    }
   }
 
   function getChannelOrThrow(id) {
@@ -335,6 +385,93 @@ export function installFakeBackend(seed = {}) {
         installs: count('install'),
         logins: count('login'),
       };
+    },
+
+    // --- Chat ---
+    subscribeChatMessages(callback) {
+      chatMessageListeners.add(callback);
+      Promise.resolve().then(() => {
+        if (!chatMessageListeners.has(callback)) return;
+        if (!currentUserRecord()) {
+          callback([], fail('permission-denied'));
+          return;
+        }
+        callback(chatMessagesArray(), null);
+      });
+      return () => chatMessageListeners.delete(callback);
+    },
+
+    async sendChatMessage({ text, uid, displayName, photoURL }) {
+      const user = requireSignedIn();
+      if (uid !== user.uid) throw fail('permission-denied');
+      if (db.chatBans[uid]) throw fail('permission-denied');
+      const isAdmin = db.admins.includes(user.uid);
+      if (db.chatMode === 'admins' && !isAdmin) throw fail('permission-denied');
+      const clean = String(text || '');
+      if (clean.length < 1 || clean.length > 500) throw fail('invalid-argument');
+      db.chatSeq += 1;
+      db.chatMessages.push({
+        id: `msg-${db.chatSeq}`,
+        text: clean,
+        uid,
+        displayName: String(displayName || ''),
+        photoURL: String(photoURL || ''),
+        createdAt: new Date().toISOString(),
+      });
+      persist();
+      emitChatMessages();
+    },
+
+    subscribeChatSettings(callback) {
+      chatSettingsListeners.add(callback);
+      Promise.resolve().then(() => {
+        if (chatSettingsListeners.has(callback)) callback({ mode: db.chatMode }, null);
+      });
+      return () => chatSettingsListeners.delete(callback);
+    },
+
+    async setChatMode(mode, adminUid) {
+      const admin = requireAdmin();
+      if (adminUid !== admin.uid) throw fail('permission-denied');
+      db.chatMode = mode === 'admins' ? 'admins' : 'all';
+      persist();
+      emitChatSettings();
+    },
+
+    subscribeChatBan(uid, callback) {
+      const listener = { uid, callback };
+      chatBanListeners.add(listener);
+      Promise.resolve().then(() => {
+        if (chatBanListeners.has(listener)) callback(Boolean(db.chatBans[uid]), null);
+      });
+      return () => chatBanListeners.delete(listener);
+    },
+
+    async banUser({ uid, displayName, adminUid }) {
+      const admin = requireAdmin();
+      if (adminUid !== admin.uid) throw fail('permission-denied');
+      db.chatBans[uid] = {
+        uid,
+        displayName: String(displayName || ''),
+        bannedBy: admin.uid,
+        createdAt: new Date().toISOString(),
+      };
+      persist();
+      emitChatBans();
+    },
+
+    async unbanUser(uid) {
+      requireAdmin();
+      delete db.chatBans[uid];
+      persist();
+      emitChatBans();
+    },
+
+    async deleteChatMessage(messageId) {
+      requireAdmin();
+      db.chatMessages = db.chatMessages.filter((message) => message.id !== messageId);
+      persist();
+      emitChatMessages();
     },
   };
 

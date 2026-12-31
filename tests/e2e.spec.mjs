@@ -1378,3 +1378,137 @@ test('tournament registration reports Discord failures, keeps the values and all
   // A local Egyptian number (leading 0) is sent as typed.
   expect(sent[2].embeds[0].fields[2]).toEqual({ name: 'واتساب', value: '01012345678', inline: true });
 });
+
+// ---------------------------------------------------------------------------
+// Community chat
+// ---------------------------------------------------------------------------
+
+test('chat requires sign-in and signed-in users can send messages', async ({ page }) => {
+  await setupApp(page, {
+    seed: { users: [USER, ADMIN], channels: [YT_CHANNEL] },
+  });
+  await page.goto('/');
+
+  // Guests cannot open the chat, even by changing the hash directly.
+  await expect(page.locator('#auth-screen')).toBeVisible();
+  await page.evaluate(() => {
+    window.location.hash = '#chat';
+  });
+  await expect(page.locator('#chat-screen')).toBeHidden();
+  await expect(page.locator('#auth-screen')).toBeVisible();
+
+  // Signing in while #chat is in the URL lands on the chat screen.
+  await fillLogin(page, USER.email, USER.password);
+  await expect(page.locator('#chat-screen')).toBeVisible();
+  await expect(page.locator('#chat-empty')).toBeVisible();
+  await expect(page.locator('#chat-mode-note')).toHaveText('أي حد مسجّل دخول يقدر يكتب.');
+  await expect(page.locator('#chat-input')).toBeEnabled();
+  await expect(page.locator('#chat-mode-toggle')).toBeHidden();
+
+  await page.locator('#chat-input').fill('أهلاً يا شباب');
+  await page.locator('#chat-send-btn').click();
+  const messages = page.locator('#chat-messages .chat-msg');
+  await expect(messages).toHaveCount(1);
+  await expect(messages.locator('.chat-msg-text')).toHaveText('أهلاً يا شباب');
+  await expect(messages.locator('.chat-msg-name')).toHaveText('viewer');
+  await expect(messages.locator('.chat-ban-btn')).toHaveCount(0);
+  await expect(page.locator('#chat-input')).toHaveValue('');
+  await expect(page.locator('#chat-empty')).toBeHidden();
+
+  // Back to home and the bottom nav opens chat again.
+  await page.locator('#chat-back-btn').click();
+  await expect(page.locator('#home-screen')).toBeVisible();
+  await expect(page.locator('#chat-screen')).toBeHidden();
+  await expect(page.locator('#bottom-nav-chat')).toBeVisible();
+  await page.locator('#bottom-nav-chat').click();
+  await expect(page.locator('#chat-screen')).toBeVisible();
+  await expect(page.locator('#home-screen')).toBeHidden();
+  await expect(messages).toHaveCount(1);
+
+  // Logging out and back in reloads chat messages cleanly.
+  await page.locator('#chat-back-btn').click();
+  await logout(page);
+  await loginAs(page, USER);
+  await page.locator('#bottom-nav-chat').click();
+  await expect(page.locator('#chat-screen')).toBeVisible();
+  await expect(messages).toHaveCount(1);
+});
+
+test('admin can limit chat to admins and ban a member from writing', async ({ page }) => {
+  await setupApp(page, {
+    seed: { users: [USER, ADMIN], channels: [YT_CHANNEL] },
+  });
+  await page.goto('/');
+
+  // Member writes a message.
+  await loginAs(page, USER);
+  await page.locator('#bottom-nav-chat').click();
+  await page.locator('#chat-input').fill('رسالة عضو');
+  await page.locator('#chat-send-btn').click();
+  await expect(page.locator('#chat-messages .chat-msg')).toHaveCount(1);
+  await page.locator('#chat-back-btn').click();
+  await logout(page);
+
+  // Admin sees the mode toggle and the ban button.
+  await loginAs(page, ADMIN);
+  await page.locator('#bottom-nav-chat').click();
+  await expect(page.locator('#chat-mode-toggle')).toBeVisible();
+  await expect(page.locator('#chat-mode-toggle')).toHaveText('وضع الشات: الكل يكتب');
+  await expect(page.locator('#chat-messages .chat-msg .chat-ban-btn')).toHaveCount(1);
+
+  // Switch to admins-only; the admin can still write.
+  await page.locator('#chat-mode-toggle').click();
+  await expect(page.locator('#chat-mode-toggle')).toHaveText('وضع الشات: الأدمن فقط');
+  await expect(page.locator('#chat-mode-note')).toContainText('الأدمن فقط');
+  await page.locator('#chat-input').fill('إعلان');
+  await page.locator('#chat-send-btn').click();
+  await expect(page.locator('#chat-messages .chat-msg')).toHaveCount(2);
+
+  // Member is now read-only.
+  await page.locator('#chat-back-btn').click();
+  await logout(page);
+  await loginAs(page, USER);
+  await page.locator('#bottom-nav-chat').click();
+  await expect(page.locator('#chat-mode-note')).toContainText('الأدمن فقط');
+  await expect(page.locator('#chat-input')).toBeDisabled();
+  await expect(page.locator('#chat-send-btn')).toBeDisabled();
+  await expect(page.locator('#chat-messages .chat-msg')).toHaveCount(2);
+
+  // Admin reopens the chat to everyone, then bans the member.
+  await page.locator('#chat-back-btn').click();
+  await logout(page);
+  await loginAs(page, ADMIN);
+  await page.locator('#bottom-nav-chat').click();
+  await page.locator('#chat-mode-toggle').click();
+  await expect(page.locator('#chat-mode-toggle')).toHaveText('وضع الشات: الكل يكتب');
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#chat-messages .chat-msg .chat-ban-btn').first().click();
+  await expect(page.locator('#toast')).toHaveText('تم حظر العضو من الشات');
+
+  // Banned member can still read, but cannot write.
+  await page.locator('#chat-back-btn').click();
+  await logout(page);
+  await loginAs(page, USER);
+  await page.locator('#bottom-nav-chat').click();
+  await expect(page.locator('#chat-banned-notice')).toBeVisible();
+  await expect(page.locator('#chat-mode-note')).toHaveText('أنت محظور من الشات.');
+  await expect(page.locator('#chat-input')).toBeDisabled();
+  await expect(page.locator('#chat-send-btn')).toBeDisabled();
+  await expect(page.locator('#chat-messages .chat-msg')).toHaveCount(2);
+
+  // The fake backend (mirroring the Firestore rules) rejects direct writes too.
+  const rejected = await page.evaluate(async () => {
+    try {
+      await window.__YLH_TEST_BACKEND__.sendChatMessage({
+        text: 'ممنوع',
+        uid: 'user-1',
+        displayName: 'viewer',
+        photoURL: '',
+      });
+      return false;
+    } catch (error) {
+      return Boolean(error && error.code === 'permission-denied');
+    }
+  });
+  expect(rejected).toBe(true);
+});
