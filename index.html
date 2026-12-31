@@ -555,14 +555,14 @@
 
       <section id="admin-admins-panel" class="panel admin-span-all" aria-labelledby="admin-admins-title" hidden>
         <h2 id="admin-admins-title" class="panel-title">الأدمن والصلاحيات</h2>
-        <p class="muted admin-panel-hint">ضيف أدمن جديد بالـ UID بتاعه من Firebase Console (Authentication ← Users)، واختار الصلاحيات اللي تقدر يتحكم فيها بس. الأدمن المحدود مش هيقدر يدخل على لوحة التحكم غير في الحاجات المسموحاله بيها.</p>
+        <p class="muted admin-panel-hint">ضيف أدمن جديد بالـ UID بتاعه من Firebase Console (Authentication ← Users)، واختار الصلاحيات اللي تقدر يتحكم فيها بس. الأدمن المحدود مش هيقدر يدخل على لوحة التحكم غير في الحاجات المسموحاله بيها. مهم: انسخ الـ User UID بالكامل (حروف وأرقام) — مش الإيميل ولا الجزء اللي قبل @.</p>
 
         <form id="admin-grant-form" novalidate>
           <h3 id="admin-grant-title" class="admin-subtitle">إضافة أدمن جديد</h3>
           <div class="form-grid">
             <div class="field field-wide">
               <label for="admin-grant-uid">UID المستخدم</label>
-              <input id="admin-grant-uid" name="uid" type="text" dir="ltr" autocomplete="off" spellcheck="false" placeholder="مثال: aBcD1234EfGh5678IjKl90" required />
+              <input id="admin-grant-uid" name="uid" type="text" dir="ltr" autocomplete="off" spellcheck="false" placeholder="مثال: aBcD1234EfGh5678IjKl90MnOpQr" required />
             </div>
             <div class="field">
               <label for="admin-grant-email">الإيميل <span class="optional">(اختياري)</span></label>

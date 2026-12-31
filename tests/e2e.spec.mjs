@@ -1638,6 +1638,10 @@ test('owner can add an admin with selected permissions, edit them and remove the
   // Validation messages.
   await page.locator('#admin-grant-submit').click();
   await expect(page.locator('#admin-grant-message')).toHaveText('اكتب UID المستخدم');
+  // Emails (or email local parts with dots) are not Firebase UIDs.
+  await page.locator('#admin-grant-uid').fill('mohamed.example@gmail.com');
+  await page.locator('#admin-grant-submit').click();
+  await expect(page.locator('#admin-grant-message')).toContainText('انسخ الـ User UID');
   await page.locator('#admin-grant-uid').fill(HELPER.uid);
   await page.locator('#admin-grant-submit').click();
   await expect(page.locator('#admin-grant-message')).toHaveText('اختار صلاحية واحدة على الأقل');

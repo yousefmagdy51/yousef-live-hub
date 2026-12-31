@@ -209,6 +209,9 @@ const THEME_COLORS = Object.freeze({ dark: '#070b14', light: '#f2f6fc' });
 // Granular admin permissions. Admins whose `admins/{uid}` document has no
 // `permissions` field are the main/owner admin and keep full access.
 const ADMIN_PERMISSIONS = Object.freeze(['channels', 'stats', 'chatBan', 'chatDelete', 'chatMode']);
+// Firebase Auth UIDs are opaque alphanumeric IDs; rejecting dots/@/spaces stops
+// owners from pasting an email (or its local part) instead of the User UID.
+const ADMIN_UID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const ADMIN_PERMISSION_LABELS = Object.freeze({
   channels: 'إدارة القنوات',
   stats: 'الإحصائيات',
@@ -2397,7 +2400,7 @@ function registerServiceWorker() {
   else window.addEventListener('load', start, { once: true });
 }
 
-const APP_VERSION = '2.4.6';
+const APP_VERSION = '2.4.7';
 const APP_RELEASE_URL = 'https://github.com/yousefmagdy51/yousef-live-hub/releases/latest';
 
 function isNativeDesktop() {
@@ -2926,6 +2929,13 @@ function renderAdminList(error) {
       selfBadge.textContent = 'أنت';
       head.appendChild(selfBadge);
     }
+    if (!ADMIN_UID_PATTERN.test(admin.id)) {
+      const warnBadge = document.createElement('span');
+      warnBadge.className = 'admin-badge is-warn';
+      warnBadge.textContent = 'UID شكله غلط';
+      warnBadge.title = 'الـ UID ده فيه رموز مش متوقعة (زي @ أو نقطة). غالبًا اتكتب إيميل بدل الـ User UID.';
+      head.appendChild(warnBadge);
+    }
     if (isFull) {
       const ownerBadge = document.createElement('span');
       ownerBadge.className = 'admin-badge is-owner';
@@ -3066,8 +3076,8 @@ async function handleAdminGrantSubmit(event) {
   const showGrantError = (message) => showFormMessage(els.adminGrantMessage, message, 'error');
 
   if (!uid) return showGrantError('اكتب UID المستخدم');
-  if (uid.length > 128 || /[\/\s]/.test(uid)) {
-    return showGrantError('UID مش صحيح؛ لازم يكون من غير مسافات أو /');
+  if (!ADMIN_UID_PATTERN.test(uid)) {
+    return showGrantError('UID مش صحيح؛ لازم يكون حروف وأرقام بس من غير @ أو نقط أو مسافات — انسخ الـ User UID من Firebase Console (Authentication ← Users) مش الإيميل.');
   }
   if (uid === state.user.uid) return showGrantError('ده حسابك؛ صلاحياتك كأدمن رئيسي ثابتة.');
   if (email && !isValidEmail(email)) return showGrantError('الإيميل مش مكتوب صح');
