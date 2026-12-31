@@ -15,7 +15,7 @@
 // the Cloudflare dashboard). Vars: FIREBASE_PROJECT_ID, FIREBASE_API_KEY,
 // GEMINI_MODEL, ALLOWED_ORIGINS (see wrangler.toml).
 
-const DEFAULT_MODEL = 'gemini-3.5-flash';
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const MAX_MESSAGES = 50;
 const MAX_ID_LENGTH = 128;
 const MAX_AUTHOR_LENGTH = 80;

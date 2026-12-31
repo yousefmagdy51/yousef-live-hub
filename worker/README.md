@@ -28,12 +28,17 @@ npx wrangler secret put GEMINI_API_KEY   # الصق المفتاح لما يطل
 أو من لوحة Cloudflare: **Workers & Pages → ylh-ai → Settings → Variables and Secrets → Add** واسمها `GEMINI_API_KEY` (نوعها Secret).
 
 - المتغيرات العادية (`FIREBASE_PROJECT_ID`, `FIREBASE_API_KEY`, `GEMINI_MODEL`, `ALLOWED_ORIGINS`) في `wrangler.toml`.
+- النموذج الافتراضي `gemini-3.5-flash-lite` (أسرع وأثبت من `gemini-3.5-flash` في المراجعة)؛ تقدر تغيّره من `GEMINI_MODEL`.
 - لو غيّرت اسم الـ Worker أو نطاقه (`workers.dev` subdomain)، حدّث `AI_REVIEW_ENDPOINT` في `config.js` و`connect-src` في CSP داخل `index.html` بنفس الأصل الجديد بالظبط.
 
-## اختبار المفتاح بعد الإضافة
+## النشر الحالي
+
+- **الـ Worker المنشور:** `https://ylh-ai.yousefmagdy51.workers.dev` (حساب Cloudflare بتاع `ym64941@gmail.com`، الـ subdomain `yousefmagdy51`).
+- **السر:** `GEMINI_API_KEY` متضاف كـ Secret على الـ Worker (مش موجود في المستودع ولا في التطبيق).
+- **`/health`:** بيرجع `{"ok":true,"service":"ylh-ai","configured":true}` لما السر يكون متضاف.
 
 ```powershell
-curl https://ylh-ai.quiver-seismosaurus-e4c.workers.dev/health
+curl https://ylh-ai.yousefmagdy51.workers.dev/health
 # {"ok":true,"service":"ylh-ai","configured":true}
 ```
 

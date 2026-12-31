@@ -13,6 +13,7 @@ compatibility_date = "2026-12-01"
 FIREBASE_PROJECT_ID = "yousef-live-hub"
 FIREBASE_API_KEY = "AIzaSyAibhm5iIY2UGs_mdFHiNiqxT05RDTdT2M"
 # Gemini model used for moderation (override after deploy if needed).
-GEMINI_MODEL = "gemini-3.5-flash"
+# gemini-3.5-flash-lite: أسرع وأثبت للمراجعة؛ gemini-3.5-flash كان بيرجع 503/timeout.
+GEMINI_MODEL = "gemini-3.5-flash-lite"
 # Origins allowed to call this Worker (comma separated, no trailing slash).
 ALLOWED_ORIGINS = "https://yousefmagdy51.github.io,http://localhost:4173,http://127.0.0.1:4173"

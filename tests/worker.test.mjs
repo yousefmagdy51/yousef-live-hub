@@ -11,7 +11,7 @@ const ENV = {
   FIREBASE_PROJECT_ID: 'yousef-live-hub',
   FIREBASE_API_KEY: 'public-web-api-key',
   GEMINI_API_KEY: 'test-gemini-key',
-  GEMINI_MODEL: 'gemini-3.5-flash',
+  GEMINI_MODEL: 'gemini-3.5-flash-lite',
   ALLOWED_ORIGINS: `${ORIGIN},http://127.0.0.1:4173`,
 };
 
@@ -253,7 +253,7 @@ test('owner review calls Gemini with cleaned messages and returns normalized fla
 
     const geminiCall = calls.find((call) => call.url.includes('generativelanguage'));
     assert.ok(geminiCall);
-    assert.match(geminiCall.url, /\/v1beta\/models\/gemini-3\.5-flash:generateContent$/);
+    assert.match(geminiCall.url, /\/v1beta\/models\/gemini-3\.5-flash-lite:generateContent$/);
     assert.equal(geminiCall.init.headers['x-goog-api-key'], 'test-gemini-key');
     assert.equal(geminiCall.url.includes('test-gemini-key'), false);
     const sent = JSON.parse(geminiCall.init.body);
