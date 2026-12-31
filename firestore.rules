@@ -2,9 +2,42 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function adminDoc(uid) {
+      return get(/databases/$(database)/documents/admins/$(uid));
+    }
+
+    // Any document in `admins` marks an admin (needed to write in admins-only chat).
     function isAdmin() {
-      return request.auth != null
+      return signedIn()
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function adminData(uid) {
+      return adminDoc(uid).data;
+    }
+
+    // Legacy admin documents without a `permissions` field are the main/owner
+    // admins: full access plus managing other admins.
+    function isOwner() {
+      return isAdmin() && !('permissions' in adminData(request.auth.uid));
+    }
+
+    // Granular permissions: channels | stats | chatBan | chatDelete | chatMode.
+    // Using get(..., []) keeps this safe even when evaluating an owner doc.
+    function hasPermission(perm) {
+      return isAdmin()
+        && (!('permissions' in adminData(request.auth.uid))
+          || adminData(request.auth.uid).get('permissions', []).hasAll([perm]));
+    }
+
+    function validPermissions(p) {
+      return p is list
+        && p.size() >= 1
+        && p.hasOnly(['channels', 'stats', 'chatBan', 'chatDelete', 'chatMode']);
     }
 
     function validChannel(d) {
@@ -17,27 +50,39 @@ service cloud.firestore {
 
     match /channels/{channelId} {
       allow read: if true;
-      allow create, update: if isAdmin() && validChannel(request.resource.data);
-      allow delete: if isAdmin();
+      allow create, update: if hasPermission('channels') && validChannel(request.resource.data);
+      allow delete: if hasPermission('channels');
     }
 
+    // Owner (legacy admin without `permissions`) can add restricted admins,
+    // edit their permissions, or remove them. Restricted admins cannot touch
+    // this collection, and nobody can remove/promote themselves.
     match /admins/{uid} {
-      allow read: if request.auth != null && request.auth.uid == uid;
-      allow write: if false;
+      allow get: if signedIn() && (request.auth.uid == uid || isOwner());
+      allow list: if isOwner();
+      allow create: if isOwner()
+        && request.resource.data.keys().hasOnly(['email', 'displayName', 'permissions', 'addedBy', 'createdAt', 'updatedAt'])
+        && validPermissions(request.resource.data.permissions)
+        && request.resource.data.addedBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isOwner()
+        && request.auth.uid != uid
+        && request.resource.data.permissions is list
+        && validPermissions(request.resource.data.permissions)
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isOwner() && request.auth.uid != uid;
     }
 
     // Anonymous usage counters shown in the admin dashboard. Each document
     // holds only an event type and the server timestamp; nobody can read
-    // individual events except admins, and nobody can edit or delete them.
+    // individual events without the stats permission.
     match /events/{eventId} {
       allow create: if request.resource.data.keys().hasOnly(['type', 'createdAt'])
         && request.resource.data.type in ['visit', 'install', 'login']
         && request.resource.data.createdAt == request.time;
-      allow read, update, delete: if isAdmin();
-    }
-
-    function signedIn() {
-      return request.auth != null;
+      allow read: if hasPermission('stats');
+      allow update, delete: if false;
     }
 
     function isBanned() {
@@ -73,25 +118,27 @@ service cloud.firestore {
       allow read: if signedIn();
       allow create: if canChatWrite() && validChatMessage();
       allow update: if false;
-      allow delete: if isAdmin();
+      allow delete: if hasPermission('chatDelete');
     }
 
-    // Banned users list. Admins manage it; a user may read their own ban.
+    // Banned users list. Admins with chatBan manage it; a user may read their own ban.
     match /chatBans/{uid} {
-      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
-      allow create: if isAdmin()
+      allow get: if signedIn() && (request.auth.uid == uid || hasPermission('chatBan'));
+      allow list: if hasPermission('chatBan');
+      allow create, update: if hasPermission('chatBan')
         && request.resource.data.keys().hasOnly(['uid', 'bannedBy', 'displayName', 'createdAt'])
         && request.resource.data.uid == uid
         && request.resource.data.bannedBy == request.auth.uid
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 80
         && request.resource.data.createdAt == request.time;
-      allow delete: if isAdmin();
-      allow update: if false;
+      allow delete: if hasPermission('chatBan');
     }
 
     // Chat settings (mode: 'all' | 'admins'). Readable by signed-in users.
     match /chatSettings/{docId} {
       allow read: if signedIn();
-      allow create, update: if isAdmin()
+      allow create, update: if hasPermission('chatMode')
         && docId == 'config'
         && request.resource.data.keys().hasOnly(['mode', 'updatedAt', 'updatedBy'])
         && request.resource.data.mode in ['all', 'admins']

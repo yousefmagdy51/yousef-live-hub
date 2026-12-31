@@ -75,6 +75,8 @@ const els = {
   // Home screen
   homeScreen: $('home-screen'),
   homeUserEmail: $('home-user-email'),
+  homeUserAvatar: $('home-user-avatar'),
+  shareOpenBtn: $('share-open-btn'),
   refreshLiveBtn: $('refresh-live-btn'),
   notifyBtn: $('notify-btn'),
   notifyBtnLabel: $('notify-btn-label'),
@@ -153,10 +155,44 @@ const els = {
   adminChannelsList: $('admin-channels-list'),
 
   // Admin stats
+  adminStatsPanel: $('admin-stats-panel'),
+  adminNoneNotice: $('admin-none-notice'),
+  adminChannelFormPanel: $('admin-channel-form-panel'),
+  adminChannelsPanel: $('admin-channels-panel'),
   statsVisits: $('stats-visits'),
   statsInstalls: $('stats-installs'),
   statsLogins: $('stats-logins'),
   statsNote: $('stats-note'),
+
+  // Admin: chat bans & admin grants
+  adminBansPanel: $('admin-bans-panel'),
+  adminBansError: $('admin-bans-error'),
+  adminBansEmpty: $('admin-bans-empty'),
+  adminBansList: $('admin-bans-list'),
+  adminAdminsPanel: $('admin-admins-panel'),
+  adminGrantForm: $('admin-grant-form'),
+  adminGrantTitle: $('admin-grant-title'),
+  adminGrantUid: $('admin-grant-uid'),
+  adminGrantEmail: $('admin-grant-email'),
+  adminGrantName: $('admin-grant-name'),
+  adminGrantSubmit: $('admin-grant-submit'),
+  adminGrantCancel: $('admin-grant-cancel'),
+  adminGrantMessage: $('admin-grant-message'),
+  adminList: $('admin-list'),
+  adminListEmpty: $('admin-list-empty'),
+  adminListError: $('admin-list-error'),
+
+  // Share sheet
+  shareModal: $('share-modal'),
+  shareCloseBtn: $('share-close-btn'),
+  shareLinkText: $('share-link-text'),
+  shareWhatsapp: $('share-whatsapp'),
+  shareTelegram: $('share-telegram'),
+  shareFacebook: $('share-facebook'),
+  shareX: $('share-x'),
+  shareCopyBtn: $('share-copy-btn'),
+  shareNativeBtn: $('share-native-btn'),
+  shareMessage: $('share-message'),
 
   toast: $('toast'),
 };
@@ -169,6 +205,29 @@ const SESSION_VISIT_KEY = 'ylh-visit-logged';
 
 const EVENT_TYPES = Object.freeze(['visit', 'install', 'login']);
 const THEME_COLORS = Object.freeze({ dark: '#070b14', light: '#f2f6fc' });
+
+// Granular admin permissions. Admins whose `admins/{uid}` document has no
+// `permissions` field are the main/owner admin and keep full access.
+const ADMIN_PERMISSIONS = Object.freeze(['channels', 'stats', 'chatBan', 'chatDelete', 'chatMode']);
+const ADMIN_PERMISSION_LABELS = Object.freeze({
+  channels: 'إدارة القنوات',
+  stats: 'الإحصائيات',
+  chatBan: 'حظر الأعضاء',
+  chatDelete: 'حذف الرسائل',
+  chatMode: 'وضع الشات',
+});
+
+const AVATAR_TONES = Object.freeze([
+  'avatar-tone-0',
+  'avatar-tone-1',
+  'avatar-tone-2',
+  'avatar-tone-3',
+  'avatar-tone-4',
+  'avatar-tone-5',
+]);
+
+const APP_SHARE_URL = 'https://yousefmagdy51.github.io/yousef-live-hub/';
+const APP_SHARE_TEXT = 'جرّب تطبيق Yousef Live Hub — كل القنوات واللايف في مكان واحد:';
 
 // ---------------------------------------------------------------------------
 // Constants and app state
@@ -212,6 +271,11 @@ let backend = null;
 const state = {
   user: null,
   isAdmin: false,
+  isOwner: false,
+  adminPermissions: [],
+  admins: [],
+  adminBans: [],
+  editingAdminUid: null,
   channels: [],
   channelsStatus: 'idle', // idle | loading | ready | error
   liveData: null,
@@ -244,6 +308,71 @@ let chatMessages = [];
 let chatMode = 'all';
 let chatBanned = false;
 let chatSendBusy = false;
+
+// Admin panel subscriptions (banned list + admin grants)
+let adminBansUnsub = null;
+let adminAdminsUnsub = null;
+let shareLastFocus = null;
+
+function hasAdminPermission(permission) {
+  if (!state.isAdmin) return false;
+  if (state.isOwner) return true;
+  return state.adminPermissions.includes(permission);
+}
+
+// ---------------------------------------------------------------------------
+// User avatars (photo thumbnail with an initial-letter fallback)
+// ---------------------------------------------------------------------------
+
+function userDisplayName(user) {
+  if (!user) return 'عضو';
+  if (user.displayName) return user.displayName;
+  if (user.email) return user.email.split('@')[0];
+  return 'عضو';
+}
+
+function avatarInitial(name) {
+  const trimmed = String(name || '').trim();
+  if (!trimmed) return 'ع';
+  return Array.from(trimmed)[0].toUpperCase();
+}
+
+function avatarToneClass(seed) {
+  let hash = 0;
+  for (const ch of String(seed || '')) {
+    hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+  }
+  return AVATAR_TONES[hash % AVATAR_TONES.length];
+}
+
+function fillAvatar(container, photoURL, name, seed) {
+  if (!container) return;
+  container.classList.remove(...AVATAR_TONES);
+  container.classList.add(avatarToneClass(seed || name));
+  const initial = document.createElement('span');
+  initial.className = 'user-avatar-initial';
+  initial.textContent = avatarInitial(name);
+  container.replaceChildren(initial);
+  const url = typeof photoURL === 'string' ? photoURL.trim() : '';
+  if (url && isSafeHttpsUrl(url)) {
+    const img = document.createElement('img');
+    img.className = 'user-avatar-img';
+    img.alt = '';
+    img.loading = 'lazy';
+    img.referrerPolicy = 'no-referrer';
+    img.src = url;
+    img.addEventListener('error', () => img.remove());
+    container.appendChild(img);
+  }
+}
+
+function createUserAvatar(photoURL, name, seed, extraClass = '') {
+  const wrap = document.createElement('span');
+  wrap.className = `user-avatar${extraClass ? ` ${extraClass}` : ''}`;
+  wrap.setAttribute('aria-hidden', 'true');
+  fillAvatar(wrap, photoURL, name, seed);
+  return wrap;
+}
 
 // ---------------------------------------------------------------------------
 // Small UI helpers
@@ -572,6 +701,7 @@ async function createFirebaseBackend() {
           email: firebaseUser.email || '',
           emailVerified: firebaseUser.emailVerified === true,
           displayName: firebaseUser.displayName || '',
+          photoURL: firebaseUser.photoURL || '',
         }
       : null;
 
@@ -642,15 +772,77 @@ async function createFirebaseBackend() {
       await authSdk.deleteUser(user);
     },
 
-    async isAdmin(uid) {
-      if (!uid) return false;
+    async getAdminInfo(uid) {
+      const empty = { admin: false, owner: false, permissions: [] };
+      if (!uid) return empty;
       try {
         const snapshot = await storeSdk.getDoc(storeSdk.doc(db, 'admins', uid));
-        return snapshot.exists();
+        if (!snapshot.exists()) return empty;
+        const data = snapshot.data() || {};
+        // Legacy admin documents without a `permissions` field are the main
+        // (owner) admin and keep full access, mirroring firestore.rules.
+        if (!Object.prototype.hasOwnProperty.call(data, 'permissions')) {
+          return { admin: true, owner: true, permissions: [...ADMIN_PERMISSIONS] };
+        }
+        const permissions = Array.isArray(data.permissions)
+          ? data.permissions.filter((p) => ADMIN_PERMISSIONS.includes(p))
+          : [];
+        return { admin: true, owner: false, permissions };
       } catch (error) {
-        if (error && error.code === 'permission-denied') return false;
+        if (error && error.code === 'permission-denied') return empty;
         throw error;
       }
+    },
+
+    subscribeAdmins(callback) {
+      return storeSdk.onSnapshot(
+        storeSdk.collection(db, 'admins'),
+        (snapshot) => {
+          const items = snapshot.docs.map((docSnap) => {
+            const d = docSnap.data() || {};
+            const hasPermissions = Object.prototype.hasOwnProperty.call(d, 'permissions');
+            return {
+              id: docSnap.id,
+              email: typeof d.email === 'string' ? d.email : '',
+              displayName: typeof d.displayName === 'string' ? d.displayName : '',
+              permissions: hasPermissions
+                ? (Array.isArray(d.permissions)
+                  ? d.permissions.filter((p) => ADMIN_PERMISSIONS.includes(p))
+                  : [])
+                : null,
+            };
+          });
+          callback(items, null);
+        },
+        (error) => callback([], error),
+      );
+    },
+
+    async saveAdmin(uid, { email, displayName, permissions, addedBy, isEdit }) {
+      const ref = storeSdk.doc(db, 'admins', uid);
+      const cleanPermissions = (Array.isArray(permissions) ? permissions : [])
+        .filter((p) => ADMIN_PERMISSIONS.includes(p));
+      if (isEdit) {
+        await storeSdk.updateDoc(ref, {
+          email: email || '',
+          displayName: displayName || '',
+          permissions: cleanPermissions,
+          updatedAt: storeSdk.serverTimestamp(),
+        });
+      } else {
+        await storeSdk.setDoc(ref, {
+          email: email || '',
+          displayName: displayName || '',
+          permissions: cleanPermissions,
+          addedBy,
+          createdAt: storeSdk.serverTimestamp(),
+          updatedAt: storeSdk.serverTimestamp(),
+        });
+      }
+    },
+
+    async deleteAdmin(uid) {
+      await storeSdk.deleteDoc(storeSdk.doc(db, 'admins', uid));
     },
 
     subscribeChannels(onData, onError) {
@@ -809,6 +1001,26 @@ async function createFirebaseBackend() {
       });
     },
 
+    subscribeChatBans(callback) {
+      return storeSdk.onSnapshot(
+        storeSdk.collection(db, 'chatBans'),
+        (snapshot) => {
+          const items = [];
+          snapshot.forEach((docSnap) => {
+            const d = docSnap.data() || {};
+            items.push({
+              uid: docSnap.id,
+              displayName: typeof d.displayName === 'string' ? d.displayName : '',
+              bannedBy: typeof d.bannedBy === 'string' ? d.bannedBy : '',
+              createdAt: d.createdAt && typeof d.createdAt.toDate === 'function' ? d.createdAt.toDate() : null,
+            });
+          });
+          callback(items, null);
+        },
+        (error) => callback([], error),
+      );
+    },
+
     async unbanUser(uid) {
       await storeSdk.deleteDoc(storeSdk.doc(db, 'chatBans', uid));
     },
@@ -877,6 +1089,7 @@ function clearRouteHash() {
 async function route(epoch) {
   if (!state.user) {
     stopChatSubscriptions();
+    stopAdminSubscriptions();
     showScreen('auth');
     return;
   }
@@ -910,13 +1123,19 @@ async function route(epoch) {
     stopChatSubscriptions();
     updateHomeHeader();
     showScreen('admin');
+    renderAdminPanels();
     renderAdminChannels();
-    loadAdminStats();
+    if (hasAdminPermission('stats')) loadAdminStats();
+    if (hasAdminPermission('chatBan')) startAdminBansSubscription();
+    else stopAdminBansSubscription();
+    if (state.isOwner) startAdminAdminsSubscription();
+    else stopAdminAdminsSubscription();
     return;
   }
 
   if (location.hash === '#tournament') {
     stopChatSubscriptions();
+    stopAdminSubscriptions();
     updateHomeHeader();
     showScreen('tournament');
     prepareTournamentScreen();
@@ -924,6 +1143,7 @@ async function route(epoch) {
   }
 
   if (location.hash === '#chat') {
+    stopAdminSubscriptions();
     updateHomeHeader();
     showScreen('chat');
     startChatSubscriptions();
@@ -932,6 +1152,7 @@ async function route(epoch) {
   }
 
   stopChatSubscriptions();
+  stopAdminSubscriptions();
   updateHomeHeader();
   renderChannelLists();
   setActiveBottomNav('home');
@@ -941,10 +1162,15 @@ async function route(epoch) {
 function updateHomeHeader() {
   const user = state.user;
   els.homeUserEmail.textContent = user ? user.email || '' : '';
+  if (els.homeUserAvatar) {
+    fillAvatar(els.homeUserAvatar, user ? user.photoURL : '', userDisplayName(user), user ? user.uid : 'guest');
+  }
   els.verifyNotice.hidden = !(user && !user.emailVerified);
   const isAdmin = Boolean(user && state.isAdmin);
   els.adminOpenBtn.hidden = !isAdmin;
-  if (els.bottomNavStats) els.bottomNavStats.hidden = !isAdmin;
+  if (els.bottomNavStats) {
+    els.bottomNavStats.hidden = !(isAdmin && hasAdminPermission('stats'));
+  }
 }
 
 function setActiveBottomNav(name) {
@@ -1206,6 +1432,7 @@ async function loadLive() {
 
 function teardownUserData() {
   stopChatSubscriptions();
+  stopAdminSubscriptions();
   if (channelsUnsub) {
     try {
       channelsUnsub();
@@ -1906,6 +2133,10 @@ async function onAuthUser(user) {
     currentUid = null;
     state.user = null;
     state.isAdmin = false;
+    state.isOwner = false;
+    state.adminPermissions = [];
+    state.admins = [];
+    state.adminBans = [];
     state.channels = [];
     state.channelsStatus = 'idle';
     state.liveData = null;
@@ -1917,6 +2148,7 @@ async function onAuthUser(user) {
 
     resetChannelForm();
     resetTournamentForm();
+    resetAdminGrantForm();
     // Guests keep #tournament so they land on the registration page after
     // login; #admin is still stripped for signed-out visitors.
     if (location.hash === '#admin') clearRouteHash();
@@ -1954,6 +2186,7 @@ async function onAuthUser(user) {
 
   if (isNewUser) {
     stopChatSubscriptions();
+    stopAdminSubscriptions();
     if (channelsUnsub) {
       try {
         channelsUnsub();
@@ -1971,6 +2204,10 @@ async function onAuthUser(user) {
     state.channels = [];
     state.channelsStatus = 'loading';
     state.isAdmin = false;
+    state.isOwner = false;
+    state.adminPermissions = [];
+    state.admins = [];
+    state.adminBans = [];
     state.editingId = null;
     state.liveData = null;
     state.liveAvailable = true;
@@ -1978,6 +2215,7 @@ async function onAuthUser(user) {
     state.tournamentBusy = false;
     resetChannelForm();
     resetTournamentForm();
+    resetAdminGrantForm();
     logEvent('login');
   }
 
@@ -1991,15 +2229,24 @@ async function onAuthUser(user) {
     }, LIVE_POLL_INTERVAL_MS);
   }
 
-  // Admin status comes only from the `admins` collection (section 7.2).
-  let admin = false;
+  // Admin status and granular permissions come only from the `admins`
+  // collection (section 7.2). Legacy docs without `permissions` are owners.
+  let adminInfo = { admin: false, owner: false, permissions: [] };
   try {
-    admin = await backend.isAdmin(user.uid);
+    if (typeof backend.getAdminInfo === 'function') {
+      adminInfo = await backend.getAdminInfo(user.uid);
+    } else {
+      adminInfo = { admin: await backend.isAdmin(user.uid), owner: true, permissions: [...ADMIN_PERMISSIONS] };
+    }
   } catch {
-    admin = false;
+    adminInfo = { admin: false, owner: false, permissions: [] };
   }
   if (epoch !== authEpoch) return;
-  state.isAdmin = admin;
+  state.isAdmin = Boolean(adminInfo && adminInfo.admin);
+  state.isOwner = Boolean(state.isAdmin && adminInfo.owner);
+  state.adminPermissions = state.isAdmin && Array.isArray(adminInfo.permissions)
+    ? adminInfo.permissions.filter((p) => ADMIN_PERMISSIONS.includes(p))
+    : [];
   updateHomeHeader();
   await route(epoch);
 }
@@ -2150,7 +2397,7 @@ function registerServiceWorker() {
   else window.addEventListener('load', start, { once: true });
 }
 
-const APP_VERSION = '2.4.5';
+const APP_VERSION = '2.4.6';
 const APP_RELEASE_URL = 'https://github.com/yousefmagdy51/yousef-live-hub/releases/latest';
 
 function isNativeDesktop() {
@@ -2289,7 +2536,7 @@ function renderChatState() {
   const signedIn = Boolean(state.user);
   const isAdmin = Boolean(state.isAdmin);
   if (els.chatModeToggle) {
-    els.chatModeToggle.hidden = !isAdmin;
+    els.chatModeToggle.hidden = !hasAdminPermission('chatMode');
     els.chatModeToggle.textContent = chatMode === 'admins' ? 'وضع الشات: الأدمن فقط' : 'وضع الشات: الكل يكتب';
   }
   if (els.chatModeNote) {
@@ -2334,17 +2581,28 @@ function renderChatMessages() {
   if (els.chatLoading) els.chatLoading.hidden = true;
 
   const frag = document.createDocumentFragment();
+  const canBan = hasAdminPermission('chatBan');
+  const canDelete = hasAdminPermission('chatDelete');
   chatMessages.forEach((msg) => {
-    const mine = state.user && msg.uid === state.user.uid;
+    const mine = Boolean(state.user && msg.uid === state.user.uid);
     const wrap = document.createElement('div');
     wrap.className = 'chat-msg' + (mine ? ' is-me' : '');
+    if (msg.id) wrap.dataset.id = msg.id;
+
+    const displayName = msg.displayName || 'عضو';
+    const ownPhoto = mine && state.user ? state.user.photoURL : '';
+    const avatar = createUserAvatar(msg.photoURL || ownPhoto, displayName, msg.uid || displayName, 'chat-avatar');
+    wrap.appendChild(avatar);
+
+    const content = document.createElement('div');
+    content.className = 'chat-msg-body';
 
     const head = document.createElement('div');
     head.className = 'chat-msg-head';
 
     const name = document.createElement('span');
     name.className = 'chat-msg-name';
-    name.textContent = msg.displayName || 'عضو';
+    name.textContent = displayName;
     head.appendChild(name);
 
     const time = document.createElement('span');
@@ -2352,23 +2610,36 @@ function renderChatMessages() {
     time.textContent = formatChatTime(msg.createdAt);
     head.appendChild(time);
 
-    if (state.isAdmin && !mine && msg.uid) {
+    const actions = document.createElement('div');
+    actions.className = 'chat-msg-actions';
+    if (canBan && !mine && msg.uid) {
       const banBtn = document.createElement('button');
       banBtn.type = 'button';
       banBtn.className = 'chat-ban-btn';
       banBtn.dataset.action = 'ban-user';
       banBtn.dataset.uid = msg.uid;
-      banBtn.dataset.name = msg.displayName || '';
+      banBtn.dataset.name = displayName;
       banBtn.textContent = 'حظر';
-      head.appendChild(banBtn);
+      actions.appendChild(banBtn);
     }
+    if (canDelete && msg.id) {
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'chat-delete-btn';
+      deleteBtn.dataset.action = 'delete-message';
+      deleteBtn.dataset.id = msg.id;
+      deleteBtn.textContent = 'حذف';
+      actions.appendChild(deleteBtn);
+    }
+    if (actions.childElementCount > 0) head.appendChild(actions);
 
     const body = document.createElement('p');
     body.className = 'chat-msg-text';
     body.textContent = msg.text || '';
 
-    wrap.appendChild(head);
-    wrap.appendChild(body);
+    content.appendChild(head);
+    content.appendChild(body);
+    wrap.appendChild(content);
     frag.appendChild(wrap);
   });
   list.appendChild(frag);
@@ -2408,12 +2679,11 @@ async function handleChatSubmit(event) {
   renderChatState();
   if (els.chatFormMessage) { els.chatFormMessage.textContent = ''; els.chatFormMessage.className = 'form-message'; }
   try {
-    const fallbackName = state.user.email ? state.user.email.split('@')[0] : 'عضو';
     await backend.sendChatMessage({
       text,
       uid: state.user.uid,
       // Keep values within the Firestore rules limits (80 / 500 chars).
-      displayName: String(state.user.displayName || fallbackName).slice(0, 80),
+      displayName: String(userDisplayName(state.user)).slice(0, 80),
       photoURL: String(state.user.photoURL || '').slice(0, 500),
     });
     if (els.chatInput) {
@@ -2435,7 +2705,7 @@ async function handleChatSubmit(event) {
 }
 
 async function handleChatModeToggle() {
-  if (!state.isAdmin || !state.user) return;
+  if (!hasAdminPermission('chatMode') || !state.user) return;
   const next = chatMode === 'admins' ? 'all' : 'admins';
   if (els.chatModeToggle) els.chatModeToggle.disabled = true;
   try {
@@ -2449,20 +2719,490 @@ async function handleChatModeToggle() {
 }
 
 async function handleChatMessagesClick(event) {
-  const btn = event.target.closest('[data-action="ban-user"]');
-  if (!btn || !state.isAdmin || !state.user) return;
+  const banBtn = event.target.closest('[data-action="ban-user"]');
+  if (banBtn) {
+    if (!hasAdminPermission('chatBan') || !state.user) return;
+    const uid = banBtn.getAttribute('data-uid');
+    const name = banBtn.getAttribute('data-name') || 'العضو ده';
+    if (!uid || uid === state.user.uid) return;
+    const ok = window.confirm(`متأكد إنك عايز تحظر "${name}" من الشات؟ مش هيقدر يكتب تاني.`);
+    if (!ok) return;
+    banBtn.disabled = true;
+    try {
+      await backend.banUser({ uid, displayName: name, adminUid: state.user.uid });
+      showToast('تم حظر العضو من الشات', 'success');
+    } catch (error) {
+      showToast(firestoreErrorMessage(error), 'error');
+      banBtn.disabled = false;
+    }
+    return;
+  }
+
+  const deleteBtn = event.target.closest('[data-action="delete-message"]');
+  if (deleteBtn) {
+    if (!hasAdminPermission('chatDelete') || !state.user) return;
+    const messageId = deleteBtn.getAttribute('data-id');
+    if (!messageId) return;
+    const ok = window.confirm('متأكد إنك عايز تحذف الرسالة دي؟ مش هترجع تاني.');
+    if (!ok) return;
+    deleteBtn.disabled = true;
+    try {
+      await backend.deleteChatMessage(messageId);
+      showToast('تم حذف الرسالة', 'success');
+    } catch (error) {
+      showToast(firestoreErrorMessage(error), 'error');
+      deleteBtn.disabled = false;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Admin panel: permission-aware panels, banned list and admin grants
+// ---------------------------------------------------------------------------
+
+function stopAdminBansSubscription() {
+  if (typeof adminBansUnsub === 'function') {
+    adminBansUnsub();
+    adminBansUnsub = null;
+  }
+  state.adminBans = [];
+}
+
+function stopAdminAdminsSubscription() {
+  if (typeof adminAdminsUnsub === 'function') {
+    adminAdminsUnsub();
+    adminAdminsUnsub = null;
+  }
+  state.admins = [];
+  if (state.editingAdminUid) resetAdminGrantForm();
+}
+
+function stopAdminSubscriptions() {
+  stopAdminBansSubscription();
+  stopAdminAdminsSubscription();
+}
+
+function renderAdminPanels() {
+  const canStats = hasAdminPermission('stats');
+  const canChannels = hasAdminPermission('channels');
+  const canBans = hasAdminPermission('chatBan');
+  const owner = Boolean(state.isOwner);
+  if (els.adminStatsPanel) els.adminStatsPanel.hidden = !canStats;
+  if (els.adminChannelFormPanel) els.adminChannelFormPanel.hidden = !canChannels;
+  if (els.adminChannelsPanel) els.adminChannelsPanel.hidden = !canChannels;
+  if (els.adminBansPanel) els.adminBansPanel.hidden = !canBans;
+  if (els.adminAdminsPanel) els.adminAdminsPanel.hidden = !owner;
+  if (els.adminNoneNotice) els.adminNoneNotice.hidden = canStats || canChannels || canBans || owner;
+}
+
+function renderAdminBans(error) {
+  if (!els.adminBansList) return;
+  if (els.adminBansError) els.adminBansError.hidden = !error;
+  els.adminBansList.innerHTML = '';
+  if (error) {
+    if (els.adminBansEmpty) els.adminBansEmpty.hidden = true;
+    return;
+  }
+  const bans = state.adminBans.slice().sort((a, b) => {
+    const aTime = a.createdAt instanceof Date ? a.createdAt.getTime() : 0;
+    const bTime = b.createdAt instanceof Date ? b.createdAt.getTime() : 0;
+    return bTime - aTime;
+  });
+  if (els.adminBansEmpty) els.adminBansEmpty.hidden = bans.length > 0;
+  for (const ban of bans) {
+    const name = ban.displayName || 'عضو';
+    const li = document.createElement('li');
+    li.className = 'admin-item admin-ban-item';
+    li.dataset.uid = ban.uid;
+
+    const head = document.createElement('div');
+    head.className = 'admin-item-head';
+    head.appendChild(createUserAvatar('', name, ban.uid, 'user-avatar-sm'));
+    const title = document.createElement('span');
+    title.className = 'admin-item-name';
+    title.textContent = name;
+    head.appendChild(title);
+
+    const meta = document.createElement('div');
+    meta.className = 'admin-item-meta admin-uid';
+    meta.dir = 'ltr';
+    meta.textContent = ban.uid;
+    if (ban.createdAt instanceof Date && !Number.isNaN(ban.createdAt.getTime())) {
+      const when = document.createElement('span');
+      when.dir = 'rtl';
+      when.textContent = ` — اتحظر من ${formatRelativeTime(ban.createdAt.getTime(), Date.now())}`;
+      meta.appendChild(when);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'admin-actions';
+    const unbanBtn = document.createElement('button');
+    unbanBtn.type = 'button';
+    unbanBtn.className = 'btn btn-ghost btn-sm';
+    unbanBtn.dataset.action = 'unban';
+    unbanBtn.dataset.uid = ban.uid;
+    unbanBtn.dataset.name = name;
+    unbanBtn.textContent = 'فك الحظر';
+    actions.appendChild(unbanBtn);
+
+    li.append(head, meta, actions);
+    els.adminBansList.appendChild(li);
+  }
+}
+
+function startAdminBansSubscription() {
+  if (!hasAdminPermission('chatBan') || !state.user) return;
+  if (adminBansUnsub) return;
+  if (!backend || typeof backend.subscribeChatBans !== 'function') return;
+  if (els.adminBansError) els.adminBansError.hidden = true;
+  adminBansUnsub = backend.subscribeChatBans((items, error) => {
+    if (error) {
+      state.adminBans = [];
+      renderAdminBans(error);
+      return;
+    }
+    state.adminBans = Array.isArray(items) ? items : [];
+    renderAdminBans(null);
+  });
+}
+
+async function handleAdminBansClick(event) {
+  const btn = event.target.closest('button[data-action="unban"]');
+  if (!btn || !hasAdminPermission('chatBan') || !state.user) return;
   const uid = btn.getAttribute('data-uid');
   const name = btn.getAttribute('data-name') || 'العضو ده';
-  if (!uid || uid === state.user.uid) return;
-  const ok = window.confirm(`متأكد إنك عايز تحظر "${name}" من الشات؟ مش هيقدر يكتب تاني.`);
+  if (!uid) return;
+  const ok = window.confirm(`متأكد إنك عايز تفك الحظر عن "${name}"؟`);
   if (!ok) return;
-  btn.disabled = true;
+  setBusy(btn, true);
   try {
-    await backend.banUser({ uid, displayName: name, adminUid: state.user.uid });
-    showToast('تم حظر العضو من الشات', 'success');
+    await backend.unbanUser(uid);
+    showToast('تم فك الحظر', 'success');
   } catch (error) {
     showToast(firestoreErrorMessage(error), 'error');
-    btn.disabled = false;
+    setBusy(btn, false);
+  }
+}
+
+function renderAdminList(error) {
+  if (!els.adminList) return;
+  if (els.adminListError) els.adminListError.hidden = !error;
+  els.adminList.innerHTML = '';
+  if (error) {
+    if (els.adminListEmpty) els.adminListEmpty.hidden = true;
+    return;
+  }
+  const selfUid = state.user ? state.user.uid : '';
+  const adminLabel = (admin) => admin.displayName || admin.email || admin.id;
+  const admins = state.admins.slice().sort((a, b) => {
+    if (a.id === selfUid) return -1;
+    if (b.id === selfUid) return 1;
+    const aFull = a.permissions === null ? 0 : 1;
+    const bFull = b.permissions === null ? 0 : 1;
+    if (aFull !== bFull) return aFull - bFull;
+    return adminLabel(a).localeCompare(adminLabel(b), 'ar');
+  });
+  const hasOthers = admins.some((admin) => admin.id !== selfUid);
+  if (els.adminListEmpty) els.adminListEmpty.hidden = hasOthers;
+
+  for (const admin of admins) {
+    const isSelf = admin.id === selfUid;
+    const isFull = admin.permissions === null;
+    const li = document.createElement('li');
+    li.className = 'admin-item admin-grant-item';
+    li.dataset.uid = admin.id;
+
+    const head = document.createElement('div');
+    head.className = 'admin-item-head';
+    head.appendChild(createUserAvatar('', adminLabel(admin), admin.id, 'user-avatar-sm'));
+    const name = document.createElement('span');
+    name.className = 'admin-item-name';
+    name.textContent = adminLabel(admin);
+    name.dir = 'auto';
+    head.appendChild(name);
+    if (isSelf) {
+      const selfBadge = document.createElement('span');
+      selfBadge.className = 'admin-badge is-self';
+      selfBadge.textContent = 'أنت';
+      head.appendChild(selfBadge);
+    }
+    if (isFull) {
+      const ownerBadge = document.createElement('span');
+      ownerBadge.className = 'admin-badge is-owner';
+      ownerBadge.textContent = 'صلاحيات كاملة';
+      head.appendChild(ownerBadge);
+    }
+
+    const meta = document.createElement('div');
+    meta.className = 'admin-item-meta';
+    const uidText = document.createElement('span');
+    uidText.className = 'admin-uid';
+    uidText.dir = 'ltr';
+    uidText.textContent = admin.id;
+    meta.appendChild(uidText);
+    if (admin.email) {
+      const emailText = document.createElement('span');
+      emailText.className = 'admin-email';
+      emailText.dir = 'ltr';
+      emailText.textContent = ` — ${admin.email}`;
+      meta.appendChild(emailText);
+    }
+
+    const perms = document.createElement('div');
+    perms.className = 'admin-perm-list';
+    if (isFull) {
+      const fullNote = document.createElement('span');
+      fullNote.className = 'admin-item-meta';
+      fullNote.textContent = 'أدمن رئيسي: بيتحكم في كل حاجة وكمان إدارة الأدمنز.';
+      perms.appendChild(fullNote);
+    } else if (!admin.permissions.length) {
+      const none = document.createElement('span');
+      none.className = 'admin-item-meta';
+      none.textContent = 'بدون صلاحيات';
+      perms.appendChild(none);
+    } else {
+      for (const perm of admin.permissions) {
+        const badge = document.createElement('span');
+        badge.className = 'admin-badge is-perm';
+        badge.dataset.perm = perm;
+        badge.textContent = ADMIN_PERMISSION_LABELS[perm] || perm;
+        perms.appendChild(badge);
+      }
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'admin-actions';
+    if (!isSelf) {
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'btn btn-ghost btn-sm';
+      editBtn.dataset.action = 'edit-admin';
+      editBtn.textContent = 'تعديل الصلاحيات';
+      actions.appendChild(editBtn);
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'btn btn-danger-ghost btn-sm';
+      removeBtn.dataset.action = 'remove-admin';
+      removeBtn.textContent = 'إزالة الأدمن';
+      actions.appendChild(removeBtn);
+    }
+
+    li.append(head, meta, perms);
+    if (actions.childElementCount > 0) li.appendChild(actions);
+    els.adminList.appendChild(li);
+  }
+}
+
+function startAdminAdminsSubscription() {
+  if (!state.isOwner || !state.user) return;
+  if (adminAdminsUnsub) return;
+  if (!backend || typeof backend.subscribeAdmins !== 'function') return;
+  if (els.adminListError) els.adminListError.hidden = true;
+  adminAdminsUnsub = backend.subscribeAdmins((items, error) => {
+    if (error) {
+      state.admins = [];
+      renderAdminList(error);
+      return;
+    }
+    state.admins = Array.isArray(items) ? items : [];
+    renderAdminList(null);
+  });
+}
+
+function hideAdminGrantMessage() {
+  if (!els.adminGrantMessage) return;
+  els.adminGrantMessage.hidden = true;
+  els.adminGrantMessage.textContent = '';
+  els.adminGrantMessage.classList.remove('is-success');
+}
+
+function resetAdminGrantForm() {
+  state.editingAdminUid = null;
+  if (els.adminGrantForm) els.adminGrantForm.reset();
+  if (els.adminGrantUid) els.adminGrantUid.disabled = false;
+  if (els.adminGrantTitle) els.adminGrantTitle.textContent = 'إضافة أدمن جديد';
+  if (els.adminGrantSubmit) {
+    els.adminGrantSubmit.textContent = 'إضافة أدمن';
+    setBusy(els.adminGrantSubmit, false);
+  }
+  if (els.adminGrantCancel) els.adminGrantCancel.hidden = true;
+  hideAdminGrantMessage();
+}
+
+function populateGrantForm(admin) {
+  state.editingAdminUid = admin.id;
+  if (els.adminGrantUid) {
+    els.adminGrantUid.value = admin.id;
+    els.adminGrantUid.disabled = true;
+  }
+  if (els.adminGrantEmail) els.adminGrantEmail.value = admin.email || '';
+  if (els.adminGrantName) els.adminGrantName.value = admin.displayName || '';
+  const selected = admin.permissions === null ? [...ADMIN_PERMISSIONS] : admin.permissions;
+  for (const checkbox of document.querySelectorAll('input[name="admin-perm"]')) {
+    checkbox.checked = selected.includes(checkbox.value);
+  }
+  if (els.adminGrantTitle) els.adminGrantTitle.textContent = 'تعديل صلاحيات الأدمن';
+  if (els.adminGrantSubmit) els.adminGrantSubmit.textContent = 'حفظ الصلاحيات';
+  if (els.adminGrantCancel) els.adminGrantCancel.hidden = false;
+  hideAdminGrantMessage();
+  if (els.adminGrantForm && typeof els.adminGrantForm.scrollIntoView === 'function') {
+    els.adminGrantForm.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  }
+}
+
+async function handleAdminGrantSubmit(event) {
+  event.preventDefault();
+  if (!state.isOwner || !state.user) return;
+  hideAdminGrantMessage();
+  const uid = (els.adminGrantUid ? els.adminGrantUid.value : '').trim();
+  const email = (els.adminGrantEmail ? els.adminGrantEmail.value : '').trim().toLowerCase();
+  const displayName = (els.adminGrantName ? els.adminGrantName.value : '').trim().slice(0, 80);
+  const permissions = ADMIN_PERMISSIONS.filter((perm) => {
+    const box = document.querySelector(`input[name="admin-perm"][value="${perm}"]`);
+    return Boolean(box && box.checked);
+  });
+  const isEdit = Boolean(state.editingAdminUid);
+  const showGrantError = (message) => showFormMessage(els.adminGrantMessage, message, 'error');
+
+  if (!uid) return showGrantError('اكتب UID المستخدم');
+  if (uid.length > 128 || /[\/\s]/.test(uid)) {
+    return showGrantError('UID مش صحيح؛ لازم يكون من غير مسافات أو /');
+  }
+  if (uid === state.user.uid) return showGrantError('ده حسابك؛ صلاحياتك كأدمن رئيسي ثابتة.');
+  if (email && !isValidEmail(email)) return showGrantError('الإيميل مش مكتوب صح');
+  if (!permissions.length) return showGrantError('اختار صلاحية واحدة على الأقل');
+  if (!isEdit && state.admins.some((admin) => admin.id === uid)) {
+    return showGrantError('الأدمن ده مضاف بالفعل؛ عدّل صلاحياته من القائمة.');
+  }
+
+  setBusy(els.adminGrantSubmit, true);
+  try {
+    await backend.saveAdmin(uid, {
+      email,
+      displayName,
+      permissions,
+      addedBy: state.user.uid,
+      isEdit,
+    });
+    showToast(isEdit ? 'تم حفظ صلاحيات الأدمن' : 'تمت إضافة الأدمن', 'success');
+    resetAdminGrantForm();
+  } catch (error) {
+    showFormMessage(els.adminGrantMessage, firestoreErrorMessage(error), 'error');
+    setBusy(els.adminGrantSubmit, false);
+  }
+}
+
+async function handleAdminGrantsListClick(event) {
+  const btn = event.target.closest('button[data-action]');
+  if (!btn || !state.isOwner || !state.user) return;
+  const item = btn.closest('li[data-uid]');
+  if (!item) return;
+  const admin = state.admins.find((entry) => entry.id === item.dataset.uid);
+  if (!admin) return;
+  const action = btn.dataset.action;
+
+  if (action === 'edit-admin') {
+    populateGrantForm(admin);
+    return;
+  }
+
+  if (action === 'remove-admin') {
+    if (admin.id === state.user.uid) return;
+    const label = admin.displayName || admin.email || admin.id;
+    const ok = window.confirm(`متأكد إنك عايز تشيل صلاحيات الأدمن عن "${label}"؟`);
+    if (!ok) return;
+    setBusy(btn, true);
+    try {
+      await backend.deleteAdmin(admin.id);
+      showToast('تمت إزالة الأدمن', 'success');
+      if (state.editingAdminUid === admin.id) resetAdminGrantForm();
+    } catch (error) {
+      showToast(firestoreErrorMessage(error), 'error');
+      setBusy(btn, false);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Share sheet: send the app link on any platform
+// ---------------------------------------------------------------------------
+
+function initShareLinks() {
+  const url = APP_SHARE_URL;
+  const text = APP_SHARE_TEXT;
+  if (els.shareLinkText) els.shareLinkText.textContent = url;
+  if (els.shareWhatsapp) {
+    els.shareWhatsapp.href = `https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`;
+  }
+  if (els.shareTelegram) {
+    els.shareTelegram.href = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
+  }
+  if (els.shareFacebook) {
+    els.shareFacebook.href = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`;
+  }
+  if (els.shareX) {
+    els.shareX.href = `https://twitter.com/intent/tweet?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
+  }
+}
+
+function openShareModal() {
+  if (!els.shareModal) return;
+  initShareLinks();
+  if (els.shareNativeBtn) els.shareNativeBtn.hidden = typeof navigator.share !== 'function';
+  if (els.shareMessage) {
+    els.shareMessage.hidden = true;
+    els.shareMessage.textContent = '';
+    els.shareMessage.classList.remove('is-success');
+  }
+  shareLastFocus = document.activeElement;
+  els.shareModal.hidden = false;
+  document.body.classList.add('has-share-modal');
+  if (els.shareCloseBtn) els.shareCloseBtn.focus({ preventScroll: true });
+}
+
+function closeShareModal() {
+  if (!els.shareModal || els.shareModal.hidden) return;
+  els.shareModal.hidden = true;
+  document.body.classList.remove('has-share-modal');
+  if (shareLastFocus && typeof shareLastFocus.focus === 'function') {
+    shareLastFocus.focus({ preventScroll: true });
+  }
+  shareLastFocus = null;
+}
+
+async function copyAppLink() {
+  const url = APP_SHARE_URL;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(url);
+    } else {
+      const area = document.createElement('textarea');
+      area.value = url;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      const copied = document.execCommand('copy');
+      area.remove();
+      if (!copied) throw new Error('copy_failed');
+    }
+    if (els.shareMessage) showFormMessage(els.shareMessage, 'تم نسخ اللينك', 'success');
+    showToast('تم نسخ اللينك', 'success');
+  } catch {
+    if (els.shareMessage) showFormMessage(els.shareMessage, 'مش قادر أنسخ اللينك، انسخه يدويًا', 'error');
+  }
+}
+
+async function handleShareNative() {
+  if (typeof navigator.share !== 'function') return;
+  try {
+    await navigator.share({ title: 'Yousef Live Hub', text: APP_SHARE_TEXT, url: APP_SHARE_URL });
+    closeShareModal();
+  } catch (error) {
+    if (error && error.name === 'AbortError') return;
+    showToast('مش قادر أفتح المشاركة، جرب منصة تانية', 'error');
   }
 }
 
@@ -2495,6 +3235,22 @@ function bindEvents() {
   els.refreshLiveBtn.addEventListener('click', () => loadLive());
   els.adminOpenBtn.addEventListener('click', () => {
     location.hash = '#admin';
+  });
+  if (els.shareOpenBtn) els.shareOpenBtn.addEventListener('click', openShareModal);
+  if (els.shareCloseBtn) els.shareCloseBtn.addEventListener('click', closeShareModal);
+  if (els.shareModal) {
+    els.shareModal.addEventListener('click', (event) => {
+      if (event.target.closest('[data-share-close]')) {
+        closeShareModal();
+        return;
+      }
+      if (event.target.closest('a.share-option')) closeShareModal();
+    });
+  }
+  if (els.shareCopyBtn) els.shareCopyBtn.addEventListener('click', copyAppLink);
+  if (els.shareNativeBtn) els.shareNativeBtn.addEventListener('click', handleShareNative);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && els.shareModal && !els.shareModal.hidden) closeShareModal();
   });
   els.logoutBtn.addEventListener('click', handleLogout);
   els.retryChannelsBtn.addEventListener('click', restartChannelsSubscription);
@@ -2578,6 +3334,13 @@ function bindEvents() {
   });
   els.adminChannelsList.addEventListener('click', handleAdminListClick);
   els.adminRetryChannelsBtn.addEventListener('click', restartChannelsSubscription);
+  if (els.adminBansList) els.adminBansList.addEventListener('click', handleAdminBansClick);
+  if (els.adminGrantForm) {
+    els.adminGrantForm.addEventListener('submit', handleAdminGrantSubmit);
+    els.adminGrantForm.addEventListener('input', hideAdminGrantMessage);
+  }
+  if (els.adminGrantCancel) els.adminGrantCancel.addEventListener('click', resetAdminGrantForm);
+  if (els.adminList) els.adminList.addEventListener('click', handleAdminGrantsListClick);
 
   // Routing
   window.addEventListener('hashchange', () => {

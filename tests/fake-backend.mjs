@@ -27,6 +27,7 @@ export function installFakeBackend(seed = {}) {
       users: [],
       channels: {},
       admins: [],
+      adminGrants: {},
       sessionUid: null,
       googleUser: seed.googleUser || {
         uid: 'google-user-1',
@@ -44,9 +45,10 @@ export function installFakeBackend(seed = {}) {
       events: [],
       chatMessages: [],
       chatMode: seed.chatMode === 'admins' ? 'admins' : 'all',
-      chatBans: {},
+      chatBans: seed.chatBans ? clone(seed.chatBans) : {},
       chatSeq: 0,
     };
+    const seededAt = '2026-12-01T00:00:00.000Z';
     for (const user of seed.users || []) {
       fresh.users.push({
         uid: user.uid,
@@ -54,11 +56,36 @@ export function installFakeBackend(seed = {}) {
         password: user.password === undefined ? 'password123' : user.password,
         emailVerified: user.emailVerified !== false,
         displayName: user.displayName || '',
+        photoURL: user.photoURL || '',
       });
-      if (user.admin) fresh.admins.push(user.uid);
+      if (user.admin) {
+        if (Array.isArray(user.adminPermissions)) {
+          fresh.adminGrants[user.uid] = {
+            email: String(user.email || '').trim().toLowerCase(),
+            displayName: user.displayName || '',
+            permissions: user.adminPermissions.slice(),
+            addedBy: 'seed',
+            createdAt: seededAt,
+            updatedAt: seededAt,
+          };
+        } else {
+          fresh.admins.push(user.uid);
+        }
+      }
     }
     for (const adminUid of seed.admins || []) {
       if (!fresh.admins.includes(adminUid)) fresh.admins.push(adminUid);
+    }
+    for (const message of seed.chatMessages || []) {
+      fresh.chatSeq += 1;
+      fresh.chatMessages.push({
+        id: message.id || `msg-${fresh.chatSeq}`,
+        text: String(message.text || ''),
+        uid: message.uid || '',
+        displayName: message.displayName || '',
+        photoURL: message.photoURL || '',
+        createdAt: message.createdAt || seededAt,
+      });
     }
     for (const channel of seed.channels || []) {
       const { id, ...rest } = channel;
@@ -104,6 +131,9 @@ export function installFakeBackend(seed = {}) {
   const chatMessageListeners = new Set();
   const chatSettingsListeners = new Set();
   const chatBanListeners = new Set();
+  const chatBanListListeners = new Set();
+  const adminListeners = new Set();
+  const ADMIN_PERMISSIONS = ['channels', 'stats', 'chatBan', 'chatDelete', 'chatMode'];
 
   function currentUserRecord() {
     if (!db.sessionUid) return null;
@@ -117,6 +147,7 @@ export function installFakeBackend(seed = {}) {
       email: user.email,
       emailVerified: user.emailVerified === true,
       displayName: user.displayName || '',
+      photoURL: user.photoURL || '',
     };
   }
 
@@ -145,18 +176,87 @@ export function installFakeBackend(seed = {}) {
     }
   }
 
-  function requireAdmin() {
-    const user = currentUserRecord();
-    if (!user || !db.admins.includes(user.uid)) {
-      throw fail('permission-denied');
-    }
-    return user;
-  }
-
   function requireSignedIn() {
     const user = currentUserRecord();
     if (!user) throw fail('permission-denied');
     return user;
+  }
+
+  // Mirrors firestore.rules: legacy admins (in db.admins) are owners with full
+  // access; entries in db.adminGrants have only their granted permissions.
+  function adminInfo(uid) {
+    if (!uid) return { admin: false, owner: false, permissions: [] };
+    if (db.admins.includes(uid)) {
+      return { admin: true, owner: true, permissions: ADMIN_PERMISSIONS.slice() };
+    }
+    const grant = db.adminGrants && db.adminGrants[uid];
+    if (grant) {
+      const permissions = Array.isArray(grant.permissions)
+        ? grant.permissions.filter((p) => ADMIN_PERMISSIONS.includes(p))
+        : [];
+      return { admin: true, owner: false, permissions };
+    }
+    return { admin: false, owner: false, permissions: [] };
+  }
+
+  function isAdminUid(uid) {
+    return adminInfo(uid).admin;
+  }
+
+  function hasPermissionFor(uid, perm) {
+    const info = adminInfo(uid);
+    return info.admin && (info.owner || info.permissions.includes(perm));
+  }
+
+  function requireOwner() {
+    const user = requireSignedIn();
+    if (!adminInfo(user.uid).owner) throw fail('permission-denied');
+    return user;
+  }
+
+  function requirePermission(perm) {
+    const user = requireSignedIn();
+    if (!hasPermissionFor(user.uid, perm)) throw fail('permission-denied');
+    return user;
+  }
+
+  function adminsArray() {
+    const items = [];
+    for (const uid of db.admins) {
+      items.push({ id: uid, email: '', displayName: '', permissions: null });
+    }
+    for (const [uid, grant] of Object.entries(db.adminGrants || {})) {
+      if (db.admins.includes(uid)) continue;
+      items.push({
+        id: uid,
+        email: grant.email || '',
+        displayName: grant.displayName || '',
+        permissions: Array.isArray(grant.permissions)
+          ? grant.permissions.filter((p) => ADMIN_PERMISSIONS.includes(p))
+          : [],
+      });
+    }
+    return items;
+  }
+
+  function emitAdmins() {
+    const items = adminsArray();
+    for (const callback of [...adminListeners]) {
+      try {
+        callback(clone(items), null);
+      } catch {
+        // Ignore listener errors.
+      }
+    }
+  }
+
+  function chatBansArray() {
+    return Object.entries(db.chatBans || {}).map(([uid, ban]) => ({
+      uid,
+      displayName: (ban && ban.displayName) || '',
+      bannedBy: (ban && ban.bannedBy) || '',
+      createdAt: ban && ban.createdAt ? new Date(ban.createdAt) : null,
+    }));
   }
 
   function chatMessagesArray() {
@@ -189,7 +289,15 @@ export function installFakeBackend(seed = {}) {
   function emitChatBans() {
     for (const listener of [...chatBanListeners]) {
       try {
-        listener(Boolean(db.chatBans[listener.uid]), null);
+        listener.callback(Boolean(db.chatBans[listener.uid]), null);
+      } catch {
+        // Ignore listener errors.
+      }
+    }
+    const bans = chatBansArray();
+    for (const callback of [...chatBanListListeners]) {
+      try {
+        callback(clone(bans), null);
       } catch {
         // Ignore listener errors.
       }
@@ -212,6 +320,7 @@ export function installFakeBackend(seed = {}) {
         password: null,
         emailVerified: true,
         displayName: googleUser.displayName || '',
+        photoURL: googleUser.photoURL || '',
       };
       db.users.push(user);
     }
@@ -249,6 +358,7 @@ export function installFakeBackend(seed = {}) {
         password: String(password),
         emailVerified: false,
         displayName: '',
+        photoURL: '',
       };
       db.users.push(user);
       db.verificationEmails += 1;
@@ -302,6 +412,7 @@ export function installFakeBackend(seed = {}) {
       if (!user) throw fail('auth/no-current-user');
       db.users = db.users.filter((entry) => entry.uid !== user.uid);
       db.admins = db.admins.filter((uid) => uid !== user.uid);
+      if (db.adminGrants) delete db.adminGrants[user.uid];
       db.sessionUid = null;
       persist();
       emitAuth();
@@ -309,7 +420,74 @@ export function installFakeBackend(seed = {}) {
 
     // --- Firestore ---
     async isAdmin(uid) {
-      return db.admins.includes(uid);
+      return isAdminUid(uid);
+    },
+
+    async getAdminInfo(uid) {
+      return clone(adminInfo(uid));
+    },
+
+    subscribeAdmins(callback) {
+      const user = currentUserRecord();
+      if (!user || !adminInfo(user.uid).owner) {
+        Promise.resolve().then(() => callback([], fail('permission-denied')));
+        return () => {};
+      }
+      adminListeners.add(callback);
+      Promise.resolve().then(() => {
+        if (adminListeners.has(callback)) callback(clone(adminsArray()), null);
+      });
+      return () => adminListeners.delete(callback);
+    },
+
+    async saveAdmin(uid, { email, displayName, permissions, isEdit } = {}) {
+      const owner = requireOwner();
+      if (typeof uid !== 'string' || !uid || uid.length > 128 || /[\/\s]/.test(uid)) {
+        throw fail('invalid-argument');
+      }
+      const cleanPermissions = (Array.isArray(permissions) ? permissions : [])
+        .filter((p) => ADMIN_PERMISSIONS.includes(p));
+      if (cleanPermissions.length < 1) throw fail('invalid-argument');
+      if (uid === owner.uid) throw fail('permission-denied');
+      const now = new Date().toISOString();
+      const cleanEmail = String(email || '');
+      const cleanName = String(displayName || '').slice(0, 80);
+      if (isEdit) {
+        const known = db.admins.includes(uid) || Boolean(db.adminGrants && db.adminGrants[uid]);
+        if (!known) throw fail('not-found');
+        db.admins = db.admins.filter((id) => id !== uid);
+        db.adminGrants[uid] = {
+          email: cleanEmail,
+          displayName: cleanName,
+          permissions: cleanPermissions,
+          addedBy: owner.uid,
+          createdAt: (db.adminGrants[uid] && db.adminGrants[uid].createdAt) || now,
+          updatedAt: now,
+        };
+      } else {
+        if (db.admins.includes(uid) || (db.adminGrants && db.adminGrants[uid])) {
+          throw fail('already-exists');
+        }
+        db.adminGrants[uid] = {
+          email: cleanEmail,
+          displayName: cleanName,
+          permissions: cleanPermissions,
+          addedBy: owner.uid,
+          createdAt: now,
+          updatedAt: now,
+        };
+      }
+      persist();
+      emitAdmins();
+    },
+
+    async deleteAdmin(uid) {
+      const owner = requireOwner();
+      if (uid === owner.uid) throw fail('permission-denied');
+      db.admins = db.admins.filter((id) => id !== uid);
+      if (db.adminGrants) delete db.adminGrants[uid];
+      persist();
+      emitAdmins();
     },
 
     subscribeChannels(onData, onError) {
@@ -328,7 +506,7 @@ export function installFakeBackend(seed = {}) {
     },
 
     async setChannel(id, fields) {
-      requireAdmin();
+      requirePermission('channels');
       if (db.channels[id]) throw fail('already-exists');
       const now = new Date().toISOString();
       db.channels[id] = {
@@ -342,7 +520,7 @@ export function installFakeBackend(seed = {}) {
     },
 
     async updateChannel(id, fields, removeFields = []) {
-      requireAdmin();
+      requirePermission('channels');
       const channel = getChannelOrThrow(id);
       Object.assign(channel, clone(fields));
       for (const key of removeFields || []) delete channel[key];
@@ -352,7 +530,7 @@ export function installFakeBackend(seed = {}) {
     },
 
     async deleteChannel(id) {
-      requireAdmin();
+      requirePermission('channels');
       if (db.channels[id]) {
         delete db.channels[id];
         persist();
@@ -361,7 +539,7 @@ export function installFakeBackend(seed = {}) {
     },
 
     async setManualLive(id, value) {
-      requireAdmin();
+      requirePermission('channels');
       const channel = getChannelOrThrow(id);
       channel.manualLive = value === true;
       channel.updatedAt = new Date().toISOString();
@@ -377,7 +555,7 @@ export function installFakeBackend(seed = {}) {
     },
 
     async getStats() {
-      requireAdmin();
+      requirePermission('stats');
       if (db.failStats) throw fail('permission-denied');
       const count = (type) => db.events.filter((event) => event.type === type).length;
       return {
@@ -405,7 +583,7 @@ export function installFakeBackend(seed = {}) {
       const user = requireSignedIn();
       if (uid !== user.uid) throw fail('permission-denied');
       if (db.chatBans[uid]) throw fail('permission-denied');
-      const isAdmin = db.admins.includes(user.uid);
+      const isAdmin = isAdminUid(user.uid);
       if (db.chatMode === 'admins' && !isAdmin) throw fail('permission-denied');
       const clean = String(text || '');
       if (clean.length < 1 || clean.length > 500) throw fail('invalid-argument');
@@ -431,7 +609,7 @@ export function installFakeBackend(seed = {}) {
     },
 
     async setChatMode(mode, adminUid) {
-      const admin = requireAdmin();
+      const admin = requirePermission('chatMode');
       if (adminUid !== admin.uid) throw fail('permission-denied');
       db.chatMode = mode === 'admins' ? 'admins' : 'all';
       persist();
@@ -448,7 +626,7 @@ export function installFakeBackend(seed = {}) {
     },
 
     async banUser({ uid, displayName, adminUid }) {
-      const admin = requireAdmin();
+      const admin = requirePermission('chatBan');
       if (adminUid !== admin.uid) throw fail('permission-denied');
       db.chatBans[uid] = {
         uid,
@@ -460,15 +638,28 @@ export function installFakeBackend(seed = {}) {
       emitChatBans();
     },
 
+    subscribeChatBans(callback) {
+      const user = currentUserRecord();
+      if (!user || !hasPermissionFor(user.uid, 'chatBan')) {
+        Promise.resolve().then(() => callback([], fail('permission-denied')));
+        return () => {};
+      }
+      chatBanListListeners.add(callback);
+      Promise.resolve().then(() => {
+        if (chatBanListListeners.has(callback)) callback(clone(chatBansArray()), null);
+      });
+      return () => chatBanListListeners.delete(callback);
+    },
+
     async unbanUser(uid) {
-      requireAdmin();
+      requirePermission('chatBan');
       delete db.chatBans[uid];
       persist();
       emitChatBans();
     },
 
     async deleteChatMessage(messageId) {
-      requireAdmin();
+      requirePermission('chatDelete');
       db.chatMessages = db.chatMessages.filter((message) => message.id !== messageId);
       persist();
       emitChatMessages();

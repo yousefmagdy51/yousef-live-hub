@@ -38,6 +38,44 @@ const GOOGLE_USER = {
   displayName: 'Google User',
 };
 
+const AVATAR_USER = {
+  uid: 'user-avatar',
+  email: 'avatar@example.com',
+  password: 'password123',
+  emailVerified: true,
+  displayName: 'يوسف',
+  // Google profile photos are the only remote images allowed by the CSP.
+  photoURL: 'https://lh3.googleusercontent.com/youssef.png',
+};
+
+const HELPER = {
+  uid: 'helper-1',
+  email: 'helper@example.com',
+  password: 'helperpass123',
+  emailVerified: true,
+  displayName: 'مساعد',
+};
+
+const CHAT_MOD = {
+  uid: 'mod-1',
+  email: 'mod@example.com',
+  password: 'modpass123',
+  emailVerified: true,
+  displayName: 'المشرف',
+  admin: true,
+  adminPermissions: ['chatBan', 'chatDelete'],
+};
+
+const SEED_CHAT_MESSAGE = {
+  id: 'msg-seed-1',
+  text: 'رسالة من عضو',
+  uid: USER.uid,
+  displayName: 'viewer',
+  createdAt: '2026-12-30T10:00:00.000Z',
+};
+
+const APP_SHARE_URL = 'https://yousefmagdy51.github.io/yousef-live-hub/';
+
 const YT_CHANNEL = {
   id: 'ch-youtube',
   name: 'قناة اليوتيوب',
@@ -1511,4 +1549,463 @@ test('admin can limit chat to admins and ban a member from writing', async ({ pa
     }
   });
   expect(rejected).toBe(true);
+});
+
+test('chat avatars and home header show user photos with initial fallback', async ({ page }) => {
+  await setupApp(page, {
+    seed: {
+      users: [AVATAR_USER, USER],
+      channels: [YT_CHANNEL],
+      chatMessages: [
+        {
+          id: 'msg-unsafe-photo',
+          text: 'رسالة بصورة غير آمنة',
+          uid: USER.uid,
+          displayName: 'viewer',
+          photoURL: 'javascript:alert(1)',
+          createdAt: '2026-12-30T10:00:00.000Z',
+        },
+      ],
+    },
+  });
+  const pixel = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64'
+  );
+  await page.route('https://lh3.googleusercontent.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'image/png', body: pixel })
+  );
+  await page.goto('/');
+
+  // A signed-in user with a photo: the home header shows the thumbnail.
+  await loginAs(page, AVATAR_USER);
+  await expect(page.locator('#home-user-avatar img')).toHaveAttribute('src', AVATAR_USER.photoURL);
+  await page.locator('#bottom-nav-chat').click();
+
+  // An unsafe avatar URL is never rendered as an image; the initial shows instead.
+  const unsafe = page.locator('#chat-messages .chat-msg').first();
+  await expect(unsafe.locator('.chat-avatar img')).toHaveCount(0);
+  await expect(unsafe.locator('.chat-avatar .user-avatar-initial')).toHaveText('V');
+
+  await page.locator('#chat-input').fill('أهلاً');
+  await page.locator('#chat-send-btn').click();
+  const mine = page.locator('#chat-messages .chat-msg').nth(1);
+  await expect(mine.locator('.chat-msg-name')).toHaveText('يوسف');
+  await expect(mine.locator('.chat-avatar img')).toHaveAttribute('src', AVATAR_USER.photoURL);
+  await expect(mine.locator('.chat-avatar img')).toBeVisible();
+
+  // A user without a photo gets an initial-letter avatar instead.
+  await page.locator('#chat-back-btn').click();
+  await logout(page);
+  await loginAs(page, USER);
+  await expect(page.locator('#home-user-avatar img')).toHaveCount(0);
+  await expect(page.locator('#home-user-avatar .user-avatar-initial')).toHaveText('V');
+  await page.locator('#bottom-nav-chat').click();
+  await page.locator('#chat-input').fill('رسالة تانية');
+  await page.locator('#chat-send-btn').click();
+
+  const messages = page.locator('#chat-messages .chat-msg');
+  await expect(messages).toHaveCount(3);
+  const last = messages.nth(2);
+  await expect(last.locator('.chat-avatar img')).toHaveCount(0);
+  await expect(last.locator('.chat-avatar .user-avatar-initial')).toHaveText('V');
+  // Earlier messages keep the photo that was saved with them.
+  await expect(messages.nth(1).locator('.chat-avatar img')).toHaveAttribute('src', AVATAR_USER.photoURL);
+});
+
+test('owner can add an admin with selected permissions, edit them and remove them', async ({ page }) => {
+  await setupApp(page, {
+    seed: {
+      users: [ADMIN, HELPER, USER],
+      channels: [YT_CHANNEL],
+      chatMessages: [SEED_CHAT_MESSAGE],
+    },
+  });
+  await page.goto('/');
+
+  // --- Owner adds HELPER with only the ban permission.
+  await loginAs(page, ADMIN);
+  await page.locator('#admin-open-btn').click();
+  await expect(page.locator('#admin-screen')).toBeVisible();
+  await expect(page.locator('#admin-admins-panel')).toBeVisible();
+  await expect(page.locator('#admin-bans-panel')).toBeVisible();
+  const selfItem = page.locator('#admin-list .admin-grant-item');
+  await expect(selfItem).toHaveCount(1);
+  await expect(selfItem).toContainText('أنت');
+  await expect(selfItem).toContainText('صلاحيات كاملة');
+  await expect(selfItem.locator('button[data-action]')).toHaveCount(0);
+
+  // Validation messages.
+  await page.locator('#admin-grant-submit').click();
+  await expect(page.locator('#admin-grant-message')).toHaveText('اكتب UID المستخدم');
+  await page.locator('#admin-grant-uid').fill(HELPER.uid);
+  await page.locator('#admin-grant-submit').click();
+  await expect(page.locator('#admin-grant-message')).toHaveText('اختار صلاحية واحدة على الأقل');
+
+  await page.locator('#admin-grant-email').fill(HELPER.email);
+  await page.locator('#admin-grant-name').fill(HELPER.displayName);
+  await page.locator('input[name="admin-perm"][value="chatBan"]').check();
+  await page.locator('#admin-grant-submit').click();
+  await expect(page.locator('#toast')).toHaveText('تمت إضافة الأدمن');
+  await expect(page.locator('#admin-grant-uid')).toHaveValue('');
+  await expect(page.locator('#admin-grant-title')).toHaveText('إضافة أدمن جديد');
+
+  const helperItem = page.locator(`#admin-list .admin-grant-item[data-uid="${HELPER.uid}"]`);
+  await expect(page.locator('#admin-list .admin-grant-item')).toHaveCount(2);
+  await expect(helperItem.locator('.admin-item-name')).toHaveText(HELPER.displayName);
+  await expect(helperItem.locator('.admin-badge.is-perm')).toHaveText(['حظر الأعضاء']);
+  let db = await readDb(page);
+  expect(db.adminGrants[HELPER.uid].permissions).toEqual(['chatBan']);
+
+  // The same UID cannot be added twice.
+  await page.locator('#admin-grant-uid').fill(HELPER.uid);
+  await page.locator('input[name="admin-perm"][value="stats"]').check();
+  await page.locator('#admin-grant-submit').click();
+  await expect(page.locator('#admin-grant-message')).toContainText('الأدمن ده مضاف بالفعل');
+  await expect(page.locator('#admin-grant-message')).toBeVisible();
+
+  // --- Owner edits permissions: replace ban with delete-message.
+  await helperItem.locator('button[data-action="edit-admin"]').click();
+  await expect(page.locator('#admin-grant-title')).toHaveText('تعديل صلاحيات الأدمن');
+  await expect(page.locator('#admin-grant-uid')).toBeDisabled();
+  await expect(page.locator('#admin-grant-uid')).toHaveValue(HELPER.uid);
+  await expect(page.locator('input[name="admin-perm"][value="chatBan"]')).toBeChecked();
+  await expect(page.locator('input[name="admin-perm"][value="chatDelete"]')).not.toBeChecked();
+  await page.locator('input[name="admin-perm"][value="chatBan"]').uncheck();
+  await page.locator('input[name="admin-perm"][value="chatDelete"]').check();
+  await page.locator('#admin-grant-submit').click();
+  await expect(page.locator('#toast')).toHaveText('تم حفظ صلاحيات الأدمن');
+  await expect(helperItem.locator('.admin-badge.is-perm')).toHaveText(['حذف الرسائل']);
+  await expect(page.locator('#admin-grant-uid')).toBeEnabled();
+  db = await readDb(page);
+  expect(db.adminGrants[HELPER.uid].permissions).toEqual(['chatDelete']);
+
+  // --- HELPER logs in: only the admin panel notice + delete button in chat.
+  await page.locator('#admin-logout-btn').click();
+  await expect(page.locator('#auth-screen')).toBeVisible();
+  await loginAs(page, HELPER);
+  await expect(page.locator('#admin-open-btn')).toBeVisible();
+  await expect(page.locator('#bottom-nav-stats')).toBeHidden();
+  await page.locator('#admin-open-btn').click();
+  await expect(page.locator('#admin-screen')).toBeVisible();
+  await expect(page.locator('#admin-stats-panel')).toBeHidden();
+  await expect(page.locator('#admin-channel-form-panel')).toBeHidden();
+  await expect(page.locator('#admin-channels-panel')).toBeHidden();
+  await expect(page.locator('#admin-bans-panel')).toBeHidden();
+  await expect(page.locator('#admin-admins-panel')).toBeHidden();
+  await expect(page.locator('#admin-none-notice')).toBeVisible();
+
+  await page.locator('#admin-back-btn').click();
+  await page.locator('#bottom-nav-chat').click();
+  await expect(page.locator('#chat-screen')).toBeVisible();
+  await expect(page.locator('#chat-mode-toggle')).toBeHidden();
+  await expect(page.locator('#chat-messages .chat-msg .chat-ban-btn')).toHaveCount(0);
+  await expect(page.locator('#chat-messages .chat-msg .chat-delete-btn')).toHaveCount(1);
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#chat-messages .chat-msg .chat-delete-btn').click();
+  await expect(page.locator('#toast')).toHaveText('تم حذف الرسالة');
+  await expect(page.locator('#chat-messages .chat-msg')).toHaveCount(0);
+  await expect(page.locator('#chat-empty')).toBeVisible();
+
+  // --- Owner removes HELPER; HELPER loses admin access completely.
+  await page.locator('#chat-back-btn').click();
+  await logout(page);
+  await loginAs(page, ADMIN);
+  await page.locator('#admin-open-btn').click();
+  const helperAgain = page.locator(`#admin-list .admin-grant-item[data-uid="${HELPER.uid}"]`);
+  await expect(helperAgain).toHaveCount(1);
+  page.once('dialog', (dialog) => dialog.accept());
+  await helperAgain.locator('button[data-action="remove-admin"]').click();
+  await expect(page.locator('#toast')).toHaveText('تمت إزالة الأدمن');
+  await expect(page.locator('#admin-list .admin-grant-item')).toHaveCount(1);
+  db = await readDb(page);
+  expect(db.adminGrants[HELPER.uid]).toBeUndefined();
+
+  await page.locator('#admin-logout-btn').click();
+  await expect(page.locator('#auth-screen')).toBeVisible();
+  await loginAs(page, HELPER);
+  await expect(page.locator('#admin-open-btn')).toBeHidden();
+  await expect(page.locator('#bottom-nav-stats')).toBeHidden();
+  await page.evaluate(() => {
+    window.location.hash = '#admin';
+  });
+  await expect(page.locator('#toast')).toContainText('مش مسموح لك بالدخول للوحة التحكم');
+  await expect(page.locator('#admin-screen')).toBeHidden();
+  await expect(page.locator('#home-screen')).toBeVisible();
+});
+
+test('restricted chat moderator can ban, unban and delete messages but not manage channels or admins', async ({ page }) => {
+  await setupApp(page, {
+    seed: {
+      users: [USER, ADMIN, CHAT_MOD],
+      channels: [YT_CHANNEL],
+      chatMessages: [SEED_CHAT_MESSAGE],
+    },
+  });
+  await page.goto('/');
+
+  await loginAs(page, CHAT_MOD);
+  await expect(page.locator('#admin-open-btn')).toBeVisible();
+  await expect(page.locator('#bottom-nav-stats')).toBeHidden();
+  await page.locator('#admin-open-btn').click();
+  await expect(page.locator('#admin-screen')).toBeVisible();
+  await expect(page.locator('#admin-bans-panel')).toBeVisible();
+  await expect(page.locator('#admin-bans-empty')).toBeVisible();
+  await expect(page.locator('#admin-stats-panel')).toBeHidden();
+  await expect(page.locator('#admin-channel-form-panel')).toBeHidden();
+  await expect(page.locator('#admin-channels-panel')).toBeHidden();
+  await expect(page.locator('#admin-admins-panel')).toBeHidden();
+  await expect(page.locator('#admin-none-notice')).toBeHidden();
+
+  // The fake backend (mirroring firestore.rules) rejects everything outside
+  // the moderator's chatBan + chatDelete permissions.
+  const codes = await page.evaluate(async () => {
+    const b = window.__YLH_TEST_BACKEND__;
+    const attempt = async (fn) => {
+      try {
+        await fn();
+        return 'allowed';
+      } catch (error) {
+        return error && error.code ? error.code : String(error);
+      }
+    };
+    return {
+      setChannel: await attempt(() =>
+        b.setChannel('fake-channel', {
+          name: 'قناة',
+          platform: 'youtube',
+          url: 'https://www.youtube.com/@fake',
+          order: 1,
+        })
+      ),
+      deleteChannel: await attempt(() => b.deleteChannel('ch-youtube')),
+      getStats: await attempt(() => b.getStats()),
+      setChatMode: await attempt(() => b.setChatMode('admins', 'mod-1')),
+      saveAdmin: await attempt(() =>
+        b.saveAdmin('user-1', { permissions: ['stats'], isEdit: false })
+      ),
+      deleteAdmin: await attempt(() => b.deleteAdmin('admin-1')),
+      listAdmins: await attempt(
+        () => new Promise((resolve, reject) => {
+          b.subscribeAdmins((items, error) => (error ? reject(error) : resolve(items)))();
+        })
+      ),
+    };
+  });
+  expect(codes).toEqual({
+    setChannel: 'permission-denied',
+    deleteChannel: 'permission-denied',
+    getStats: 'permission-denied',
+    setChatMode: 'permission-denied',
+    saveAdmin: 'permission-denied',
+    deleteAdmin: 'permission-denied',
+    listAdmins: 'permission-denied',
+  });
+
+  // Chat screen: no mode toggle, but ban + delete buttons are available.
+  await page.locator('#admin-back-btn').click();
+  await page.locator('#bottom-nav-chat').click();
+  await expect(page.locator('#chat-screen')).toBeVisible();
+  await expect(page.locator('#chat-mode-toggle')).toBeHidden();
+  await expect(page.locator('#chat-messages .chat-msg .chat-ban-btn')).toHaveCount(1);
+  await expect(page.locator('#chat-messages .chat-msg .chat-delete-btn')).toHaveCount(1);
+
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#chat-messages .chat-msg .chat-ban-btn').click();
+  await expect(page.locator('#toast')).toHaveText('تم حظر العضو من الشات');
+  let db = await readDb(page);
+  expect(db.chatBans['user-1']).toBeTruthy();
+
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.locator('#chat-messages .chat-msg .chat-delete-btn').click();
+  await expect(page.locator('#toast')).toHaveText('تم حذف الرسالة');
+  await expect(page.locator('#chat-messages .chat-msg')).toHaveCount(0);
+  await expect(page.locator('#chat-empty')).toBeVisible();
+
+  // Admin panel lists the banned member and allows unbanning.
+  await page.locator('#chat-back-btn').click();
+  await page.locator('#admin-open-btn').click();
+  const bannedItem = page.locator('#admin-bans-list .admin-ban-item');
+  await expect(bannedItem).toHaveCount(1);
+  await expect(bannedItem).toContainText('viewer');
+  page.once('dialog', (dialog) => dialog.accept());
+  await bannedItem.locator('button[data-action="unban"]').click();
+  await expect(page.locator('#toast')).toHaveText('تم فك الحظر');
+  await expect(page.locator('#admin-bans-list .admin-ban-item')).toHaveCount(0);
+  await expect(page.locator('#admin-bans-empty')).toBeVisible();
+  db = await readDb(page);
+  expect(db.chatBans['user-1']).toBeUndefined();
+
+  // The unbanned member can write again.
+  await page.locator('#admin-logout-btn').click();
+  await expect(page.locator('#auth-screen')).toBeVisible();
+  await loginAs(page, USER);
+  await page.locator('#bottom-nav-chat').click();
+  await expect(page.locator('#chat-input')).toBeEnabled();
+  await page.locator('#chat-input').fill('رجعت أكتب');
+  await page.locator('#chat-send-btn').click();
+  await expect(page.locator('#chat-messages .chat-msg')).toHaveCount(1);
+  await expect(page.locator('#chat-messages .chat-msg .chat-msg-text')).toHaveText('رجعت أكتب');
+});
+
+test('share button opens platform links for the app link, copies it and closes properly', async ({ page }) => {
+  await setupApp(page, { seed: { users: [USER], channels: [YT_CHANNEL] } });
+  await page.goto('/');
+  await loginAs(page, USER);
+
+  await page.evaluate(() => {
+    window.__copied = '';
+    window.__shared = null;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          window.__copied = text;
+        },
+      },
+    });
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: async (data) => {
+        window.__shared = data;
+      },
+    });
+  });
+
+  await expect(page.locator('#share-open-btn')).toBeVisible();
+  await page.locator('#share-open-btn').click();
+  await expect(page.locator('#share-modal')).toBeVisible();
+  await expect(page.locator('#share-title')).toHaveText('شارك التطبيق');
+  await expect(page.locator('#share-link-text')).toHaveText(APP_SHARE_URL);
+
+  const links = await page.evaluate(() => {
+    const info = (id) => {
+      const el = document.getElementById(id);
+      return { href: el.getAttribute('href'), target: el.getAttribute('target'), rel: el.getAttribute('rel') };
+    };
+    return {
+      whatsapp: info('share-whatsapp'),
+      telegram: info('share-telegram'),
+      facebook: info('share-facebook'),
+      x: info('share-x'),
+    };
+  });
+  const encUrl = encodeURIComponent(APP_SHARE_URL);
+  expect(links.whatsapp.href).toContain('https://wa.me/?text=');
+  expect(links.whatsapp.href).toContain(encUrl);
+  expect(links.telegram.href).toContain('https://t.me/share/url?url=');
+  expect(links.telegram.href).toContain(encUrl);
+  expect(links.facebook.href).toBe(`https://www.facebook.com/sharer/sharer.php?u=${encUrl}`);
+  expect(links.x.href).toContain('https://twitter.com/intent/tweet?');
+  expect(links.x.href).toContain(encUrl);
+  for (const link of Object.values(links)) {
+    expect(link.target).toBe('_blank');
+    expect(link.rel).toContain('noopener');
+  }
+
+  // Copy link button.
+  await page.locator('#share-copy-btn').click();
+  await expect(page.locator('#toast')).toHaveText('تم نسخ اللينك');
+  await expect(page.locator('#share-message')).toHaveText('تم نسخ اللينك');
+  expect(await page.evaluate(() => window.__copied)).toBe(APP_SHARE_URL);
+
+  // Native share (when supported) shares the same link and closes the sheet.
+  await expect(page.locator('#share-native-btn')).toBeVisible();
+  await page.locator('#share-native-btn').click();
+  await expect(page.locator('#share-modal')).toBeHidden();
+  const shared = await page.evaluate(() => window.__shared);
+  expect(shared.url).toBe(APP_SHARE_URL);
+  expect(shared.text).toContain('Yousef Live Hub');
+
+  // Close button and Escape key both close the sheet.
+  await page.locator('#share-open-btn').click();
+  await expect(page.locator('#share-modal')).toBeVisible();
+  await page.locator('#share-close-btn').click();
+  await expect(page.locator('#share-modal')).toBeHidden();
+  await page.locator('#share-open-btn').click();
+  await expect(page.locator('#share-modal')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#share-modal')).toBeHidden();
+});
+
+test('restricted admin with channels, stats and chatMode permissions gets only those panels and tools', async ({ page }) => {
+  const CONTENT_MOD = {
+    uid: 'content-1',
+    email: 'content@example.com',
+    password: 'contentpass123',
+    emailVerified: true,
+    displayName: 'مشرف المحتوى',
+    admin: true,
+    adminPermissions: ['channels', 'stats', 'chatMode'],
+  };
+  await setupApp(page, {
+    seed: {
+      users: [USER, ADMIN, CONTENT_MOD],
+      channels: [YT_CHANNEL],
+      chatMessages: [SEED_CHAT_MESSAGE],
+    },
+  });
+  await page.goto('/');
+
+  await loginAs(page, CONTENT_MOD);
+  await expect(page.locator('#admin-open-btn')).toBeVisible();
+  await expect(page.locator('#bottom-nav-stats')).toBeVisible();
+  await page.locator('#admin-open-btn').click();
+  await expect(page.locator('#admin-screen')).toBeVisible();
+  await expect(page.locator('#admin-stats-panel')).toBeVisible();
+  await expect(page.locator('#admin-channel-form-panel')).toBeVisible();
+  await expect(page.locator('#admin-channels-panel')).toBeVisible();
+  await expect(page.locator('#admin-bans-panel')).toBeHidden();
+  await expect(page.locator('#admin-admins-panel')).toBeHidden();
+  await expect(page.locator('#admin-none-notice')).toBeHidden();
+  await expect(page.locator('#admin-channels-list .admin-item')).toHaveCount(1);
+  await expect(page.locator('#admin-list .admin-grant-item')).toHaveCount(0);
+
+  // The fake backend rejects everything outside the granted permissions.
+  const codes = await page.evaluate(async () => {
+    const b = window.__YLH_TEST_BACKEND__;
+    const attempt = async (fn) => {
+      try {
+        await fn();
+        return 'allowed';
+      } catch (error) {
+        return error && error.code ? error.code : String(error);
+      }
+    };
+    return {
+      setChatMode: await attempt(() => b.setChatMode('admins', 'content-1')),
+      banUser: await attempt(() => b.banUser({ uid: 'user-1', displayName: 'viewer', adminUid: 'content-1' })),
+      unbanUser: await attempt(() => b.unbanUser('user-1')),
+      deleteChatMessage: await attempt(() => b.deleteChatMessage('msg-seed-1')),
+      listBans: await attempt(
+        () => new Promise((resolve, reject) => {
+          b.subscribeChatBans((items, error) => (error ? reject(error) : resolve(items)))();
+        })
+      ),
+      saveAdmin: await attempt(() => b.saveAdmin('user-1', { permissions: ['stats'], isEdit: false })),
+    };
+  });
+  expect(codes).toEqual({
+    setChatMode: 'allowed',
+    banUser: 'permission-denied',
+    unbanUser: 'permission-denied',
+    deleteChatMessage: 'permission-denied',
+    listBans: 'permission-denied',
+    saveAdmin: 'permission-denied',
+  });
+
+  // Chat: only the mode toggle is available, no ban/delete buttons.
+  // The backend call above already switched the mode to admins-only.
+  await page.locator('#admin-back-btn').click();
+  await page.locator('#bottom-nav-chat').click();
+  await expect(page.locator('#chat-screen')).toBeVisible();
+  await expect(page.locator('#chat-mode-toggle')).toBeVisible();
+  await expect(page.locator('#chat-mode-toggle')).toHaveText('وضع الشات: الأدمن فقط');
+  await expect(page.locator('#chat-messages .chat-msg .chat-ban-btn')).toHaveCount(0);
+  await expect(page.locator('#chat-messages .chat-msg .chat-delete-btn')).toHaveCount(0);
+  await page.locator('#chat-mode-toggle').click();
+  await expect(page.locator('#toast')).toHaveText('تم: الكل يقدر يكتب');
+  await expect(page.locator('#chat-mode-toggle')).toHaveText('وضع الشات: الكل يكتب');
+  const mode = await page.evaluate(() => JSON.parse(localStorage.getItem('__ylh_fake_backend_v1')).chatMode);
+  expect(mode).toBe('all');
 });

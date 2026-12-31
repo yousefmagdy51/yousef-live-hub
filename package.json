@@ -1,6 +1,6 @@
 {
   "name": "yousef-live-hub",
-  "version": "2.4.5",
+  "version": "2.4.6",
   "private": true,
   "description": "Yousef Live Hub - professional PWA and native-ready app for content creators' channels and live status",
   "type": "module",
