@@ -2491,3 +2491,91 @@ body[data-theme='light'] .update-banner {
     scroll-behavior: auto !important;
   }
 }
+
+
+/* Chat */
+.chat-main { padding-top: 18px; padding-bottom: 24px; }
+.chat-panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 16px;
+  box-shadow: var(--shadow);
+}
+.chat-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.chat-mode-note { margin-top: 4px; font-size: 13px; }
+.chat-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 220px;
+  max-height: min(56vh, 560px);
+  overflow-y: auto;
+  padding: 6px 2px;
+  margin: 10px 0 12px;
+}
+.chat-msg {
+  max-width: 92%;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid var(--line);
+}
+.chat-msg.is-me {
+  align-self: flex-start;
+  background: rgba(45,212,191,0.10);
+  border-color: rgba(45,212,191,0.25);
+}
+.chat-msg-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+.chat-msg-name { font-weight: 800; color: var(--text); }
+.chat-msg-time { color: var(--muted); }
+.chat-msg-text {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.7;
+  font-size: 14px;
+}
+.chat-ban-btn {
+  margin-inline-start: auto;
+  background: transparent;
+  color: #fca5a5;
+  border: 1px solid rgba(248,113,113,0.35);
+  border-radius: 8px;
+  padding: 2px 8px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.chat-ban-btn:hover { background: rgba(248,113,113,0.12); }
+.chat-form {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+  margin-top: 8px;
+}
+.chat-field { flex: 1; margin: 0; }
+.chat-field input { width: 100%; }
+.chat-form .btn { white-space: nowrap; }
+.chat-empty-hint { color: var(--muted); }
+@media (max-width: 640px) {
+  .chat-msg { max-width: 100%; }
+  .chat-form { flex-direction: column; }
+  .chat-form .btn { width: 100%; }
+}
+body[data-theme='light'] .chat-msg { background: rgba(15,23,42,0.03); }
+body[data-theme='light'] .chat-msg.is-me { background: rgba(13,148,136,0.08); }

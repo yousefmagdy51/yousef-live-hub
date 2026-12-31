@@ -95,8 +95,25 @@ const els = {
   bottomNavHome: $('bottom-nav-home'),
   bottomNavAccount: $('bottom-nav-account'),
   bottomNavStats: $('bottom-nav-stats'),
+  bottomNavChat: $('bottom-nav-chat'),
   tournamentOpenBtn: $('tournament-open-btn'),
   tournamentCardDiscordLink: $('tournament-card-discord-link'),
+
+  // Chat screen
+  chatScreen: $('chat-screen'),
+  chatBackBtn: $('chat-back-btn'),
+  chatModeNote: $('chat-mode-note'),
+  chatModeToggle: $('chat-mode-toggle'),
+  chatLoading: $('chat-loading'),
+  chatError: $('chat-error'),
+  chatEmpty: $('chat-empty'),
+  chatMessages: $('chat-messages'),
+  chatGuestNotice: $('chat-guest-notice'),
+  chatBannedNotice: $('chat-banned-notice'),
+  chatForm: $('chat-form'),
+  chatInput: $('chat-input'),
+  chatSendBtn: $('chat-send-btn'),
+  chatFormMessage: $('chat-form-message'),
 
   // Tournament registration screen
   tournamentScreen: $('tournament-screen'),
@@ -218,6 +235,15 @@ let toastTimer = null;
 let pendingAuthError = null;
 let notifiedLiveIds = null;
 let statsToken = 0;
+
+// Chat state
+let chatMessagesUnsub = null;
+let chatSettingsUnsub = null;
+let chatBanUnsub = null;
+let chatMessages = [];
+let chatMode = 'all';
+let chatBanned = false;
+let chatSendBusy = false;
 
 // ---------------------------------------------------------------------------
 // Small UI helpers
@@ -704,6 +730,92 @@ async function createFirebaseBackend() {
       }
       return stats;
     },
+
+    subscribeChatMessages(callback) {
+      const q = storeSdk.query(
+        storeSdk.collection(db, 'chatMessages'),
+        storeSdk.orderBy('createdAt', 'asc'),
+        storeSdk.limit(150),
+      );
+      return storeSdk.onSnapshot(
+        q,
+        (snapshot) => {
+          const items = [];
+          snapshot.forEach((docSnap) => {
+            const d = docSnap.data() || {};
+            items.push({
+              id: docSnap.id,
+              text: typeof d.text === 'string' ? d.text : '',
+              uid: typeof d.uid === 'string' ? d.uid : '',
+              displayName: typeof d.displayName === 'string' ? d.displayName : '',
+              photoURL: typeof d.photoURL === 'string' ? d.photoURL : '',
+              createdAt: d.createdAt && typeof d.createdAt.toDate === 'function' ? d.createdAt.toDate() : null,
+            });
+          });
+          callback(items, null);
+        },
+        (error) => callback([], error),
+      );
+    },
+
+    async sendChatMessage({ text, uid, displayName, photoURL }) {
+      await storeSdk.addDoc(storeSdk.collection(db, 'chatMessages'), {
+        text,
+        uid,
+        displayName: displayName || '',
+        photoURL: photoURL || '',
+        createdAt: storeSdk.serverTimestamp(),
+      });
+    },
+
+    subscribeChatSettings(callback) {
+      const ref = storeSdk.doc(db, 'chatSettings', 'config');
+      return storeSdk.onSnapshot(
+        ref,
+        (snap) => {
+          const d = snap.exists() ? (snap.data() || {}) : {};
+          callback({ mode: d.mode === 'admins' ? 'admins' : 'all' }, null);
+        },
+        (error) => callback({ mode: 'all' }, error),
+      );
+    },
+
+    async setChatMode(mode, adminUid) {
+      const ref = storeSdk.doc(db, 'chatSettings', 'config');
+      await storeSdk.setDoc(ref, {
+        mode: mode === 'admins' ? 'admins' : 'all',
+        updatedAt: storeSdk.serverTimestamp(),
+        updatedBy: adminUid,
+      });
+    },
+
+    subscribeChatBan(uid, callback) {
+      if (!uid) { callback(false, null); return () => {}; }
+      const ref = storeSdk.doc(db, 'chatBans', uid);
+      return storeSdk.onSnapshot(
+        ref,
+        (snap) => callback(snap.exists(), null),
+        () => callback(false, null),
+      );
+    },
+
+    async banUser({ uid, displayName, adminUid }) {
+      const ref = storeSdk.doc(db, 'chatBans', uid);
+      await storeSdk.setDoc(ref, {
+        uid,
+        displayName: displayName || '',
+        bannedBy: adminUid,
+        createdAt: storeSdk.serverTimestamp(),
+      });
+    },
+
+    async unbanUser(uid) {
+      await storeSdk.deleteDoc(storeSdk.doc(db, 'chatBans', uid));
+    },
+
+    async deleteChatMessage(messageId) {
+      await storeSdk.deleteDoc(storeSdk.doc(db, 'chatMessages', messageId));
+    },
   };
 }
 
@@ -736,9 +848,11 @@ function showScreen(name) {
   els.homeScreen.hidden = name !== 'home';
   els.adminScreen.hidden = name !== 'admin';
   els.tournamentScreen.hidden = name !== 'tournament';
+  if (els.chatScreen) els.chatScreen.hidden = name !== 'chat';
   // Reserve space for the floating bottom nav (footer + toast offsets).
   document.body.classList.toggle('has-home-nav', name === 'home');
   if (name === 'home') setActiveBottomNav('home');
+  if (name === 'chat') setActiveBottomNav('chat');
 
   if (currentScreen !== name) {
     currentScreen = name;
@@ -762,6 +876,7 @@ function clearRouteHash() {
 
 async function route(epoch) {
   if (!state.user) {
+    stopChatSubscriptions();
     showScreen('auth');
     return;
   }
@@ -777,7 +892,7 @@ async function route(epoch) {
     }
 
     if (!state.isAdmin) {
-      showToast('مش مسموح لك بالدخول للوحة التحكم', 'error');
+      showToast('???? ?????? ????? ?????? ???', 'error');
       clearRouteHash();
       updateHomeHeader();
       renderChannelLists();
@@ -785,13 +900,14 @@ async function route(epoch) {
       return;
     }
     if (!state.user.emailVerified) {
-      showToast('لازم تأكد إيميلك الأول', 'error');
+      showToast('???? ???? ??????? ?????', 'error');
       clearRouteHash();
       updateHomeHeader();
       renderChannelLists();
       showScreen('home');
       return;
     }
+    stopChatSubscriptions();
     updateHomeHeader();
     showScreen('admin');
     renderAdminChannels();
@@ -800,12 +916,22 @@ async function route(epoch) {
   }
 
   if (location.hash === '#tournament') {
+    stopChatSubscriptions();
     updateHomeHeader();
     showScreen('tournament');
     prepareTournamentScreen();
     return;
   }
 
+  if (location.hash === '#chat') {
+    updateHomeHeader();
+    showScreen('chat');
+    startChatSubscriptions();
+    renderChat();
+    return;
+  }
+
+  stopChatSubscriptions();
   updateHomeHeader();
   renderChannelLists();
   setActiveBottomNav('home');
@@ -822,7 +948,7 @@ function updateHomeHeader() {
 }
 
 function setActiveBottomNav(name) {
-  [els.bottomNavHome, els.bottomNavAccount].forEach((button) => {
+  [els.bottomNavHome, els.bottomNavAccount, els.bottomNavStats, els.bottomNavChat].forEach((button) => {
     if (!button) return;
     const active = button.dataset.nav === name;
     button.classList.toggle('is-active', active);
@@ -2022,7 +2148,7 @@ function registerServiceWorker() {
   else window.addEventListener('load', start, { once: true });
 }
 
-const APP_VERSION = '2.4.2';
+const APP_VERSION = '2.4.3';
 const APP_RELEASE_URL = 'https://github.com/yousefmagdy51/yousef-live-hub/releases/latest';
 
 function isNativeDesktop() {
@@ -2099,6 +2225,243 @@ function showFatal(message) {
 // Event binding and boot
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Chat
+// ---------------------------------------------------------------------------
+
+function stopChatSubscriptions() {
+  if (typeof chatMessagesUnsub === 'function') { chatMessagesUnsub(); chatMessagesUnsub = null; }
+  if (typeof chatSettingsUnsub === 'function') { chatSettingsUnsub(); chatSettingsUnsub = null; }
+  if (typeof chatBanUnsub === 'function') { chatBanUnsub(); chatBanUnsub = null; }
+  chatMessages = [];
+  chatBanned = false;
+  chatSendBusy = false;
+}
+
+function startChatSubscriptions() {
+  if (!state.user || !backend) return;
+  if (els.chatLoading) els.chatLoading.hidden = chatMessages.length > 0;
+  if (els.chatError) { els.chatError.hidden = true; els.chatError.textContent = ''; }
+  if (!chatMessagesUnsub) {
+    chatMessagesUnsub = backend.subscribeChatMessages((items, error) => {
+      if (error) {
+        if (els.chatError) { els.chatError.hidden = false; els.chatError.textContent = '????? ?? ????? ?????.'; }
+        return;
+      }
+      if (els.chatError) { els.chatError.hidden = true; els.chatError.textContent = ''; }
+      chatMessages = items;
+      renderChatMessages();
+    });
+  }
+  if (!chatSettingsUnsub) {
+    chatSettingsUnsub = backend.subscribeChatSettings((settings) => {
+      chatMode = settings && settings.mode === 'admins' ? 'admins' : 'all';
+      renderChatState();
+    });
+  }
+  if (!chatBanUnsub) {
+    chatBanUnsub = backend.subscribeChatBan(state.user.uid, (banned) => {
+      chatBanned = Boolean(banned);
+      renderChatState();
+    });
+  }
+}
+
+function formatChatTime(date) {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
+  try {
+    return date.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return date.toLocaleTimeString();
+  }
+}
+
+function canCurrentUserWriteChat() {
+  if (!state.user) return false;
+  if (chatBanned) return false;
+  if (state.isAdmin) return true;
+  return chatMode === 'all';
+}
+
+function renderChatState() {
+  const signedIn = Boolean(state.user);
+  const isAdmin = Boolean(state.isAdmin);
+  if (els.chatModeToggle) {
+    els.chatModeToggle.hidden = !isAdmin;
+    els.chatModeToggle.textContent = chatMode === 'admins' ? '??? ?????: ?????? ???' : '??? ?????: ???? ????';
+  }
+  if (els.chatModeNote) {
+    if (!signedIn) {
+      els.chatModeNote.textContent = '???? ???? ???? ???? ????? ?? ?????.';
+    } else if (chatBanned) {
+      els.chatModeNote.textContent = '??? ????? ?? ?????.';
+    } else if (chatMode === 'admins') {
+      els.chatModeNote.textContent = isAdmin ? '????? ??????: ?????? ??? ???? ????.' : '????? ??????: ?????? ??? ???? ???? (???? ???? ??).';
+    } else {
+      els.chatModeNote.textContent = '?? ?? ????? ???? ???? ????.';
+    }
+  }
+  if (els.chatGuestNotice) els.chatGuestNotice.hidden = signedIn;
+  if (els.chatBannedNotice) els.chatBannedNotice.hidden = !signedIn || !chatBanned;
+
+  const canWrite = canCurrentUserWriteChat();
+  if (els.chatInput) {
+    els.chatInput.disabled = !canWrite;
+    els.chatInput.placeholder = !signedIn
+      ? '???? ???? ???? ?????'
+      : chatBanned
+        ? '??? ????? ?? ???????'
+        : (!canWrite ? '??????? ?????? (?????? ???)' : '???? ??????');
+  }
+  if (els.chatSendBtn) els.chatSendBtn.disabled = !canWrite || chatSendBusy;
+  if (els.chatForm) els.chatForm.classList.toggle('is-disabled', !canWrite);
+}
+
+function renderChatMessages() {
+  const list = els.chatMessages;
+  if (!list) return;
+  const wasNearBottom = (list.scrollHeight - list.scrollTop - list.clientHeight) < 80;
+  list.innerHTML = '';
+  if (!chatMessages.length) {
+    if (els.chatEmpty) els.chatEmpty.hidden = false;
+    if (els.chatLoading) els.chatLoading.hidden = true;
+    renderChatState();
+    return;
+  }
+  if (els.chatEmpty) els.chatEmpty.hidden = true;
+  if (els.chatLoading) els.chatLoading.hidden = true;
+
+  const frag = document.createDocumentFragment();
+  chatMessages.forEach((msg) => {
+    const mine = state.user && msg.uid === state.user.uid;
+    const wrap = document.createElement('div');
+    wrap.className = 'chat-msg' + (mine ? ' is-me' : '');
+
+    const head = document.createElement('div');
+    head.className = 'chat-msg-head';
+
+    const name = document.createElement('span');
+    name.className = 'chat-msg-name';
+    name.textContent = msg.displayName || '???';
+    head.appendChild(name);
+
+    const time = document.createElement('span');
+    time.className = 'chat-msg-time';
+    time.textContent = formatChatTime(msg.createdAt);
+    head.appendChild(time);
+
+    if (state.isAdmin && !mine && msg.uid) {
+      const banBtn = document.createElement('button');
+      banBtn.type = 'button';
+      banBtn.className = 'chat-ban-btn';
+      banBtn.dataset.action = 'ban-user';
+      banBtn.dataset.uid = msg.uid;
+      banBtn.dataset.name = msg.displayName || '';
+      banBtn.textContent = '???';
+      head.appendChild(banBtn);
+    }
+
+    const body = document.createElement('p');
+    body.className = 'chat-msg-text';
+    body.textContent = msg.text || '';
+
+    wrap.appendChild(head);
+    wrap.appendChild(body);
+    frag.appendChild(wrap);
+  });
+  list.appendChild(frag);
+  if (wasNearBottom) {
+    list.scrollTop = list.scrollHeight;
+  }
+  renderChatState();
+}
+
+function renderChat() {
+  if (els.chatLoading) { els.chatLoading.hidden = chatMessages.length > 0; }
+  renderChatMessages();
+  renderChatState();
+}
+
+async function handleChatSubmit(event) {
+  event.preventDefault();
+  if (!state.user) {
+    showToast('???? ???? ?????', 'error');
+    return;
+  }
+  if (chatBanned) {
+    showToast('??? ????? ?? ?????', 'error');
+    return;
+  }
+  if (!canCurrentUserWriteChat()) {
+    showToast('??????? ?????? ?????? (?????? ???)', 'error');
+    return;
+  }
+  const text = (els.chatInput ? els.chatInput.value : '').trim();
+  if (!text) return;
+  if (text.length > 500) {
+    showToast('??????? ????? (???? 500 ???)', 'error');
+    return;
+  }
+  chatSendBusy = true;
+  renderChatState();
+  if (els.chatFormMessage) { els.chatFormMessage.textContent = ''; els.chatFormMessage.className = 'form-message'; }
+  try {
+    await backend.sendChatMessage({
+      text,
+      uid: state.user.uid,
+      displayName: state.user.displayName || (state.user.email ? state.user.email.split('@')[0] : '???'),
+      photoURL: state.user.photoURL || '',
+    });
+    if (els.chatInput) {
+      els.chatInput.value = '';
+      els.chatInput.focus();
+    }
+  } catch (error) {
+    const msg = firestoreErrorMessage(error);
+    if (els.chatFormMessage) {
+      els.chatFormMessage.textContent = msg;
+      els.chatFormMessage.className = 'form-message error';
+    } else {
+      showToast(msg, 'error');
+    }
+  } finally {
+    chatSendBusy = false;
+    renderChatState();
+  }
+}
+
+async function handleChatModeToggle() {
+  if (!state.isAdmin || !state.user) return;
+  const next = chatMode === 'admins' ? 'all' : 'admins';
+  if (els.chatModeToggle) els.chatModeToggle.disabled = true;
+  try {
+    await backend.setChatMode(next, state.user.uid);
+    showToast(next === 'admins' ? '??: ?????? ??? ????' : '??: ???? ???? ????', 'success');
+  } catch (error) {
+    showToast(firestoreErrorMessage(error), 'error');
+  } finally {
+    if (els.chatModeToggle) els.chatModeToggle.disabled = false;
+  }
+}
+
+async function handleChatMessagesClick(event) {
+  const btn = event.target.closest('[data-action="ban-user"]');
+  if (!btn || !state.isAdmin || !state.user) return;
+  const uid = btn.getAttribute('data-uid');
+  const name = btn.getAttribute('data-name') || '????? ??';
+  if (!uid || uid === state.user.uid) return;
+  const ok = window.confirm(`????? ??? ???? ???? "${name}" ?? ?????? ?? ????? ???? ????.`);
+  if (!ok) return;
+  btn.disabled = true;
+  try {
+    await backend.banUser({ uid, displayName: name, adminUid: state.user.uid });
+    showToast('?? ??? ????? ?? ?????', 'success');
+  } catch (error) {
+    showToast(firestoreErrorMessage(error), 'error');
+    btn.disabled = false;
+  }
+}
+
 function bindEvents() {
   if (els.updateBannerDismiss) {
     els.updateBannerDismiss.addEventListener('click', () => {
@@ -2170,6 +2533,26 @@ function bindEvents() {
     els.bottomNavStats.addEventListener('click', () => {
       location.hash = '#admin';
     });
+  }
+  if (els.bottomNavChat) {
+    els.bottomNavChat.addEventListener('click', () => {
+      if (!state.user) return;
+      location.hash = '#chat';
+    });
+  }
+  if (els.chatBackBtn) {
+    els.chatBackBtn.addEventListener('click', () => {
+      goHome();
+    });
+  }
+  if (els.chatForm) {
+    els.chatForm.addEventListener('submit', handleChatSubmit);
+  }
+  if (els.chatModeToggle) {
+    els.chatModeToggle.addEventListener('click', handleChatModeToggle);
+  }
+  if (els.chatMessages) {
+    els.chatMessages.addEventListener('click', handleChatMessagesClick);
   }
 
   // Admin screen

@@ -279,9 +279,68 @@
       </button>
       <button id="bottom-nav-stats" class="bottom-nav-item" type="button" data-nav="stats" hidden>
         <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true"><path fill="currentColor" d="M5 20V10h3v10H5Zm5.5 0V4h3v16h-3ZM16 20v-7h3v7h-3Z"/></svg>
-        <span>إحصائيات</span>
+        <span>??????????</span>
       </button>
-    </nav>
+      <button id="bottom-nav-chat" class="bottom-nav-item" type="button" data-nav="chat">
+        <svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true"><path fill="currentColor" d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H8l-4.6 3.8A1 1 0 0 1 1.8 20l.2-3V6a2 2 0 0 1 2-2Zm2 4v2h12V8H6Zm0 4v2h8v-2H6Z"/></svg>
+        <span>?????</span>
+      </button></nav>
+  </section>
+
+  <!-- ===================== Chat screen ===================== -->
+  <section id="chat-screen" class="screen chat-screen" aria-labelledby="chat-title" hidden>
+    <header class="topbar">
+      <div class="topbar-inner container">
+        <div class="brand">
+          <span class="brand-mark brand-mark-sm" aria-hidden="true">
+            <svg viewBox="0 0 32 32" focusable="false" aria-hidden="true">
+              <path d="M11 8.5v15l12.5-7.5z" fill="currentColor" />
+            </svg>
+          </span>
+          <div class="brand-copy">
+            <p class="brand-overline">Yousef Live Hub</p>
+            <h1 id="chat-title" class="brand-name">??? ???????</h1>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button id="chat-back-btn" class="btn btn-ghost btn-sm" type="button">?????? ????????</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container chat-main">
+      <div class="chat-panel">
+        <div class="chat-panel-head">
+          <div>
+            <p class="eyebrow">???????</p>
+            <h2 class="section-title">????? ?? ???????</h2>
+            <p id="chat-mode-note" class="muted chat-mode-note">????? ???? ??????</p>
+          </div>
+          <button id="chat-mode-toggle" class="btn btn-secondary btn-sm" type="button" hidden>??? ?????: ????</button>
+        </div>
+
+        <p id="chat-loading" class="muted" hidden>???? ????? ????????</p>
+        <p id="chat-error" class="notice notice-error" role="alert" hidden></p>
+        <p id="chat-empty" class="empty-state" hidden>???? ????? ??? ? ???? ??????.</p>
+        <div id="chat-messages" class="chat-messages" aria-live="polite" aria-label="????? ?????"></div>
+
+        <div id="chat-guest-notice" class="notice notice-warn" hidden>
+          ???? ???? ???? ???? ???? ????? ?? ?????.
+        </div>
+        <div id="chat-banned-notice" class="notice notice-error" hidden>
+          ?? ???? ?? ?????. ???? ???? ??????? ?? ?? ????? ????.
+        </div>
+
+        <form id="chat-form" class="chat-form" novalidate>
+          <label class="field chat-field" for="chat-input">
+            <span class="sr-only">??????</span>
+            <input id="chat-input" name="message" type="text" maxlength="500" autocomplete="off" placeholder="???? ??????" />
+          </label>
+          <button id="chat-send-btn" class="btn btn-primary" type="submit">?????</button>
+        </form>
+        <p id="chat-form-message" class="form-message" role="status" aria-live="polite"></p>
+      </div>
+    </main>
   </section>
 
   <!-- ===================== Tournament registration screen ===================== -->
