@@ -3,7 +3,7 @@
 // requests (those are cross-origin and bypass the worker entirely).
 // Bump CACHE_VERSION when releasing a new app shell.
 
-const CACHE_VERSION = 'v2.4.4';
+const CACHE_VERSION = 'v2.4.5';
 const CACHE_PREFIX = 'ylh-static-';
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
 
@@ -82,7 +82,10 @@ self.addEventListener('fetch', (event) => {
 async function networkFirst(request, isNavigation) {
   const cache = await caches.open(CACHE_NAME);
   try {
-    const response = await fetch(request);
+    // Revalidate with the server so a new deploy is picked up immediately
+    // instead of being masked by the browser's HTTP cache (e.g. GitHub Pages'
+    // 10-minute max-age). Falls back to the cache below when offline.
+    const response = await fetch(request, { cache: 'no-cache' });
     if (response && response.ok) {
       try {
         await cache.put(request, response.clone());

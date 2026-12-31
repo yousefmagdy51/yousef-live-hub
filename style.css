@@ -2123,9 +2123,9 @@ body[data-theme='light'] .update-banner {
   bottom: calc(0.85rem + env(safe-area-inset-bottom));
   transform: translateX(-50%);
   z-index: 95;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  align-items: end;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-around;
   width: min(calc(100% - 2rem), 350px);
   padding: 0.4rem 0.45rem 0.35rem;
   border-radius: 28px;
@@ -2137,6 +2137,7 @@ body[data-theme='light'] .update-banner {
 }
 
 .bottom-nav-item {
+  flex: 1 1 0;
   display: flex;
   flex-direction: column;
   align-items: center;
