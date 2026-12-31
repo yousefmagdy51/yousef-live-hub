@@ -3,7 +3,7 @@
 // requests (those are cross-origin and bypass the worker entirely).
 // Bump CACHE_VERSION when releasing a new app shell.
 
-const CACHE_VERSION = 'v2.4.1';
+const CACHE_VERSION = 'v2.4.2';
 const CACHE_PREFIX = 'ylh-static-';
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
 
@@ -36,8 +36,9 @@ self.addEventListener('install', (event) => {
       const cache = await caches.open(CACHE_NAME);
       // cache: 'reload' bypasses the HTTP cache so a new SW gets fresh files.
       await cache.addAll(APP_SHELL.map((url) => new Request(url, { cache: 'reload' })));
-      // Activate the new worker immediately; the next refresh uses it.
-      await self.skipWaiting();
+      // New worker waits; the page will prompt the user then send SKIP_WAITING.
+      // (If no page is listening, the next navigation will still pick it up
+      // because navigation requests are network-first.)
     })()
   );
 });
@@ -65,8 +66,8 @@ self.addEventListener('fetch', (event) => {
   // Never touch cross-origin traffic: Firebase Auth, Firestore, gstatic SDK.
   if (url.origin !== self.location.origin) return;
 
-  // live.json is network-only and must never be stored in the Cache Storage.
-  if (url.pathname.endsWith('/live.json')) return;
+  // live.json and version.json are network-only and must never be stored in the Cache Storage.
+  if (url.pathname.endsWith('/live.json') || url.pathname.endsWith('/version.json')) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(networkFirst(request, true));
@@ -137,4 +138,12 @@ self.addEventListener('notificationclick', (event) => {
       }
     })()
   );
+});
+
+
+// Allow the page to activate a waiting worker when the user taps "Update now".
+self.addEventListener('message', (event) => {
+  if (event && event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });

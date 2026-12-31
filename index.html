@@ -23,6 +23,12 @@
   <!-- Offline banner is shown whenever the browser reports no network -->
   <div id="offline-banner" class="offline-banner" role="status" hidden>أنت أوفلاين</div>
 
+  <div id="update-banner" class="update-banner" role="status" hidden>
+    <span id="update-banner-text">في تحديث جديد متاح.</span>
+    <a id="update-banner-link" class="btn btn-small btn-primary" href="https://github.com/yousefmagdy51/yousef-live-hub/releases/latest" target="_blank" rel="noopener noreferrer">تنزيل التحديث</a>
+    <button id="update-banner-dismiss" class="btn btn-small btn-ghost" type="button" aria-label="إغلاق">×</button>
+  </div>
+
   <!-- Loading state while Firebase auth resolves -->
   <div id="loading-screen" class="loading-screen" role="status" aria-live="polite">
     <div class="loading-box">

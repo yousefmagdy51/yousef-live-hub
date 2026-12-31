@@ -257,6 +257,31 @@ h3[tabindex='-1']:focus {
   background: linear-gradient(90deg, #fbbf24, #f59e0b);
 }
 
+.update-banner {
+  position: sticky;
+  top: 0;
+  z-index: 149;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  background: rgba(45, 212, 191, 0.14);
+  border-bottom: 1px solid rgba(45, 212, 191, 0.35);
+  color: #ccfbf1;
+  text-align: center;
+  font-weight: 700;
+  font-size: 13px;
+  backdrop-filter: blur(8px);
+}
+.update-banner[hidden] { display: none !important; }
+.update-banner .btn-small { padding: 6px 12px; font-size: 12px; text-decoration: none; }
+body[data-theme='light'] .update-banner {
+  background: rgba(13, 148, 136, 0.1);
+  color: #0f766e;
+}
+
 .loading-screen {
   position: fixed;
   inset: 0;

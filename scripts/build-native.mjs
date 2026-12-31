@@ -23,6 +23,7 @@ const FILES = [
   'terms.html',
   'sw.js',
   'live.json',
+  'version.json',
   '.nojekyll',
 ];
 

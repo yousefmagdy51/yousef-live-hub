@@ -29,6 +29,10 @@ const $ = (id) => document.getElementById(id);
 
 const els = {
   offlineBanner: $('offline-banner'),
+  updateBanner: $('update-banner'),
+  updateBannerText: $('update-banner-text'),
+  updateBannerLink: $('update-banner-link'),
+  updateBannerDismiss: $('update-banner-dismiss'),
   loadingScreen: $('loading-screen'),
 
   // Landing / Auth screen
@@ -1906,6 +1910,45 @@ function updateOnlineStatus() {
   els.offlineBanner.hidden = navigator.onLine !== false;
 }
 
+let swRefreshing = false;
+
+function notifyUpdateAvailable() {
+  if (!('Notification' in window)) return;
+  if (Notification.permission !== 'granted') return;
+  try {
+    const n = new Notification('Yousef Live Hub', {
+      body: '?? ????? ???? ???? ? ???? ???????? ????? "????? ????".',
+      icon: './icons/icon-192.png',
+      tag: 'ylh-app-update',
+      renotify: true,
+    });
+    n.onclick = () => {
+      window.focus();
+      n.close();
+    };
+  } catch {
+    // Notification may fail on some mobile browsers; banner is the fallback.
+  }
+}
+
+function showAppUpdateBanner(onAccept) {
+  if (els.updateBannerText) {
+    els.updateBannerText.textContent = '?? ????? ???? ???????? ????.';
+  }
+  if (els.updateBannerLink) {
+    els.updateBannerLink.textContent = '????? ????';
+    els.updateBannerLink.href = '#';
+    els.updateBannerLink.onclick = (e) => {
+      e.preventDefault();
+      onAccept();
+    };
+  }
+  if (els.updateBanner) {
+    els.updateBanner.hidden = false;
+  }
+  notifyUpdateAvailable();
+}
+
 function registerServiceWorker() {
   // Native Capacitor shells bundle the app locally; skip the web SW there.
   if (
@@ -1917,15 +1960,130 @@ function registerServiceWorker() {
     return;
   }
   if (!('serviceWorker' in navigator)) return;
-  const start = () => {
-    navigator.serviceWorker
-      .register('./sw.js', { scope: './', updateViaCache: 'none' })
-      .catch(() => {
-        // Registration may fail on file:// or private mode; the app still works.
-      });
+
+  const promptUpdate = (reg) => {
+    const waiting = reg && reg.waiting;
+    if (!waiting) return;
+    showAppUpdateBanner(() => {
+      waiting.postMessage({ type: 'SKIP_WAITING' });
+    });
   };
+
+  const start = async () => {
+    try {
+      const reg = await navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' });
+
+      // If an update is already waiting (e.g. page reopened), prompt now.
+      if (reg.waiting && navigator.serviceWorker.controller) {
+        promptUpdate(reg);
+      }
+      // First install with no controller: activate waiting worker immediately.
+      if (reg.waiting && !navigator.serviceWorker.controller) {
+        reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+      }
+
+      reg.addEventListener('updatefound', () => {
+        const next = reg.installing;
+        if (!next) return;
+        next.addEventListener('statechange', () => {
+          if (next.state === 'installed' && navigator.serviceWorker.controller) {
+            // New version ready; show in-app update notice instead of silently swapping.
+            promptUpdate(reg);
+          }
+        });
+      });
+
+      // When the new SW takes control, reload once to load the fresh app shell.
+      // Ignore the first-ever claim (no previous controller) to avoid a reload on first visit.
+      const hadController = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController) return;
+        if (swRefreshing) return;
+        swRefreshing = true;
+        window.location.reload();
+      });
+
+      // Check for a new SW when the app is opened/focused (important for installed PWA).
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          reg.update().catch(() => {});
+        }
+      });
+      window.addEventListener('focus', () => {
+        reg.update().catch(() => {});
+      });
+      reg.update().catch(() => {});
+    } catch {
+      // Registration may fail on file:// or private mode; the app still works.
+    }
+  };
+
   if (document.readyState === 'complete') start();
   else window.addEventListener('load', start, { once: true });
+}
+
+const APP_VERSION = '2.4.2';
+const APP_RELEASE_URL = 'https://github.com/yousefmagdy51/yousef-live-hub/releases/latest';
+
+function isNativeDesktop() {
+  return typeof window.__TAURI_INTERNALS__ !== 'undefined';
+}
+
+function isNativeApp() {
+  const cap = typeof window.Capacitor === 'object' && window.Capacitor !== null;
+  const nativeCap = cap && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform();
+  return nativeCap || isNativeDesktop();
+}
+
+function compareVersions(a, b) {
+  const pa = String(a || '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '').split('.').map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i += 1) {
+    const da = pa[i] || 0;
+    const db = pb[i] || 0;
+    if (da > db) return 1;
+    if (da < db) return -1;
+  }
+  return 0;
+}
+
+async function checkForAppUpdate() {
+  try {
+    const base = 'https://yousefmagdy51.github.io/yousef-live-hub/version.json';
+    const res = await fetch(`${base}?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    const latest = typeof data.version === 'string' ? data.version.trim() : '';
+    if (!latest || compareVersions(latest, APP_VERSION) <= 0) return;
+    const url = typeof data.url === 'string' && data.url.startsWith('https://')
+      ? data.url
+      : APP_RELEASE_URL;
+    if (els.updateBannerText) {
+      els.updateBannerText.textContent = `?? ????? ???? (${latest}) ???? ? ?????? ?????? ${APP_VERSION}.`;
+    }
+    if (els.updateBannerLink) {
+      // On web/PWA the same app updates by reloading the latest deployed version.
+      // On native packaged apps, open the release page to download the update.
+      if (isNativeApp()) {
+        els.updateBannerLink.href = url;
+        els.updateBannerLink.textContent = '????? ???????';
+        els.updateBannerLink.onclick = null;
+      } else {
+        els.updateBannerLink.href = '#';
+        els.updateBannerLink.textContent = '????? ????';
+        els.updateBannerLink.onclick = (e) => {
+          e.preventDefault();
+          window.location.reload();
+        };
+      }
+    }
+    if (els.updateBanner) {
+      els.updateBanner.hidden = false;
+    }
+  } catch {
+    // Update check is best-effort; the app keeps working.
+  }
 }
 
 function showFatal(message) {
@@ -1942,6 +2100,11 @@ function showFatal(message) {
 // ---------------------------------------------------------------------------
 
 function bindEvents() {
+  if (els.updateBannerDismiss) {
+    els.updateBannerDismiss.addEventListener('click', () => {
+      if (els.updateBanner) els.updateBanner.hidden = true;
+    });
+  }
   // Landing + auth screen
   const openAuthForm = (mode) => {
     setAuthMode(mode, true);
@@ -2062,6 +2225,11 @@ async function init() {
       showFatal('حصل خطأ في تحميل التطبيق، جرب تحديث الصفحة.');
     }
     return;
+  }
+
+  // Native desktop shell only: notify when a newer release is published.
+  if (isNativeDesktop()) {
+    void checkForAppUpdate();
   }
 
   // Anonymous usage counters (no personal data) and install tracking.
