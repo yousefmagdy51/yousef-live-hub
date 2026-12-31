@@ -2,7 +2,7 @@
 // Handles Firebase Authentication (email/password + Google), the home page,
 // the admin dashboard, live.json polling and the PWA glue. No build step.
 
-import { firebaseConfig, FIREBASE_SDK_VERSION, LIVE_POLL_INTERVAL_MS } from './config.js';
+import { firebaseConfig, FIREBASE_SDK_VERSION, LIVE_POLL_INTERVAL_MS, AI_REVIEW_ENDPOINT } from './config.js';
 import {
   PLATFORMS,
   PLATFORM_LABELS,
@@ -116,6 +116,11 @@ const els = {
   chatInput: $('chat-input'),
   chatSendBtn: $('chat-send-btn'),
   chatFormMessage: $('chat-form-message'),
+  chatAiPanel: $('chat-ai-panel'),
+  chatAiReviewBtn: $('chat-ai-review-btn'),
+  chatAiClearBtn: $('chat-ai-clear-btn'),
+  chatAiStatus: $('chat-ai-status'),
+  chatAiResults: $('chat-ai-results'),
 
   // Tournament registration screen
   tournamentScreen: $('tournament-screen'),
@@ -220,6 +225,24 @@ const ADMIN_PERMISSION_LABELS = Object.freeze({
   chatMode: 'وضع الشات',
 });
 
+// Admin-only AI chat review (optional; served by worker/index.js).
+const AI_REVIEW_MAX_MESSAGES = 50;
+const AI_REVIEW_TIMEOUT_MS = 30000;
+const AI_HEALTH_TIMEOUT_MS = 6000;
+const AI_CATEGORY_LABELS = Object.freeze({
+  spam: 'سبام',
+  abuse: 'إساءة',
+  scam: 'نصب واحتيال',
+  threat: 'تهديد',
+  other: 'محتاج مراجعة',
+});
+const AI_SEVERITY_LABELS = Object.freeze({
+  high: 'خطورة عالية',
+  medium: 'خطورة متوسطة',
+  low: 'خطورة منخفضة',
+});
+const AI_SEVERITY_RANK = Object.freeze({ high: 3, medium: 2, low: 1 });
+
 const AVATAR_TONES = Object.freeze([
   'avatar-tone-0',
   'avatar-tone-1',
@@ -311,6 +334,15 @@ let chatMessages = [];
 let chatMode = 'all';
 let chatBanned = false;
 let chatSendBusy = false;
+
+// AI chat review state (admin-only)
+let aiReview = null; // { summary, flags: [{ id, category, severity, reason }], reviewed }
+let aiReviewBusy = false;
+let aiHealth = 'unknown'; // unknown | checking | ready | unconfigured | offline
+let aiStatus = { text: '', type: '' }; // type: '' | 'success' | 'error'
+let aiHealthToken = 0;
+let aiDoneDeleted = new Set();
+let aiDoneBanned = new Set();
 
 // Admin panel subscriptions (banned list + admin grants)
 let adminBansUnsub = null;
@@ -749,6 +781,15 @@ async function createFirebaseBackend() {
 
     async signOut() {
       await authSdk.signOut(auth);
+    },
+
+    async getIdToken() {
+      if (!auth.currentUser) return '';
+      try {
+        return await auth.currentUser.getIdToken();
+      } catch {
+        return '';
+      }
     },
 
     async reloadUser() {
@@ -2400,7 +2441,7 @@ function registerServiceWorker() {
   else window.addEventListener('load', start, { once: true });
 }
 
-const APP_VERSION = '2.4.7';
+const APP_VERSION = '2.5.0';
 const APP_RELEASE_URL = 'https://github.com/yousefmagdy51/yousef-live-hub/releases/latest';
 
 function isNativeDesktop() {
@@ -2488,6 +2529,7 @@ function stopChatSubscriptions() {
   chatMessages = [];
   chatBanned = false;
   chatSendBusy = false;
+  resetAiReview();
 }
 
 function startChatSubscriptions() {
@@ -2516,6 +2558,9 @@ function startChatSubscriptions() {
       chatBanned = Boolean(banned);
       renderChatState();
     });
+  }
+  if (canUseAiReview() && aiHealth === 'unknown') {
+    void checkAiHealth();
   }
 }
 
@@ -2567,6 +2612,378 @@ function renderChatState() {
   }
   if (els.chatSendBtn) els.chatSendBtn.disabled = !canWrite || chatSendBusy;
   if (els.chatForm) els.chatForm.classList.toggle('is-disabled', !canWrite);
+  renderChatAi();
+}
+
+// ---------------------------------------------------------------------------
+// Admin-only AI chat review (Cloudflare Worker + Gemini, optional)
+// ---------------------------------------------------------------------------
+
+function canUseAiReview() {
+  return Boolean(
+    state.user &&
+    typeof AI_REVIEW_ENDPOINT === 'string' &&
+    AI_REVIEW_ENDPOINT &&
+    (hasAdminPermission('chatBan') || hasAdminPermission('chatDelete'))
+  );
+}
+
+function resetAiReview() {
+  aiHealthToken += 1;
+  aiReview = null;
+  aiReviewBusy = false;
+  aiHealth = 'unknown';
+  aiStatus = { text: '', type: '' };
+  aiDoneDeleted = new Set();
+  aiDoneBanned = new Set();
+}
+
+function setAiStatus(text, type = '') {
+  aiStatus = { text: text || '', type };
+}
+
+function aiErrorMessage(code) {
+  switch (code) {
+    case 'unauthorized':
+      return 'الجلسة انتهت؛ اعمل تحديث للصفحة وادخل تاني.';
+    case 'forbidden':
+      return 'مش مسموح لك تستخدم مراجعة الـ AI.';
+    case 'rate_limited':
+      return 'طلبات كتير على الـ AI؛ استنى دقيقة وجرب تاني.';
+    case 'ai_not_configured':
+      return 'مساعد الـ AI مش متفعّل لسه: لازم يتضاف مفتاح Gemini في إعدادات الـ Worker.';
+    case 'ai_timeout':
+      return 'الـ AI اتأخر في الرد؛ جرب تاني.';
+    case 'ai_busy':
+      return 'الـ AI مشغول دلوقتي؛ جرب تاني بعد شوية.';
+    case 'ai_blocked':
+    case 'ai_bad_response':
+      return 'الـ AI مش قادر يراجع الرسايل دي؛ جرب بعد شوية أو راجعها يدوي.';
+    case 'model_unavailable':
+      return 'موديل الـ AI مش متاح؛ راجع إعداد GEMINI_MODEL في الـ Worker.';
+    case 'empty_messages':
+      return 'مفيش رسايل تراجعها لسه.';
+    case 'too_many_messages':
+    case 'messages_too_long':
+    case 'too_large':
+      return 'الرسايل كتير أو طويلة على الـ AI؛ جرب تاني بعد شوية.';
+    default:
+      return 'مساعد الـ AI مش متاح دلوقتي؛ جرب تاني بعد شوية.';
+  }
+}
+
+async function checkAiHealth() {
+  if (!canUseAiReview() || aiHealth === 'checking' || aiHealth === 'ready') return;
+  const token = ++aiHealthToken;
+  aiHealth = 'checking';
+  setAiStatus('جاري التأكد من توفر مساعد الـ AI…');
+  renderChatAi();
+  let next = 'offline';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_HEALTH_TIMEOUT_MS);
+  try {
+    const response = await fetch(`${AI_REVIEW_ENDPOINT}/health`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (response.ok) {
+      const data = await response.json().catch(() => null);
+      if (data && data.ok === true) {
+        next = data.configured === true ? 'ready' : 'unconfigured';
+      }
+    }
+  } catch {
+    next = 'offline';
+  } finally {
+    clearTimeout(timer);
+  }
+  if (token !== aiHealthToken) return;
+  aiHealth = next;
+  if (next === 'unconfigured') {
+    setAiStatus('مساعد الـ AI مش متفعّل لسه: لازم يتضاف مفتاح Gemini في إعدادات الـ Worker.', 'error');
+  } else if (next === 'offline') {
+    setAiStatus('مساعد الـ AI مش متاح دلوقتي؛ جرب تاني بعد شوية.', 'error');
+  } else {
+    setAiStatus('');
+  }
+  renderChatAi();
+}
+
+function renderChatAi() {
+  const panel = els.chatAiPanel;
+  if (!panel) return;
+  const allowed = canUseAiReview();
+  panel.hidden = !allowed;
+  if (!allowed) return;
+
+  if (els.chatAiReviewBtn) {
+    els.chatAiReviewBtn.disabled = aiReviewBusy || aiHealth === 'checking';
+    els.chatAiReviewBtn.textContent = aiReviewBusy ? 'جاري المراجعة…' : 'راجع الشات بالـ AI';
+  }
+  if (els.chatAiClearBtn) els.chatAiClearBtn.hidden = !aiReview || aiReviewBusy;
+  if (els.chatAiStatus) {
+    els.chatAiStatus.textContent = aiStatus.text || '';
+    els.chatAiStatus.className = 'chat-ai-status' + (aiStatus.type ? ` is-${aiStatus.type}` : '');
+  }
+
+  const results = els.chatAiResults;
+  if (!results) return;
+  results.innerHTML = '';
+  if (!aiReview) {
+    results.hidden = true;
+    return;
+  }
+  results.hidden = false;
+
+  const summary = document.createElement('p');
+  summary.className = 'chat-ai-summary';
+  summary.textContent = aiReview.summary || `خلصت مراجعة آخر ${aiReview.reviewed} رسالة.`;
+  results.appendChild(summary);
+
+  if (!aiReview.flags.length) return;
+  const list = document.createElement('ul');
+  list.className = 'chat-ai-list';
+  const sorted = aiReview.flags.slice().sort((a, b) => {
+    return (AI_SEVERITY_RANK[b.severity] || 0) - (AI_SEVERITY_RANK[a.severity] || 0);
+  });
+  for (const flag of sorted) {
+    const deleted = aiDoneDeleted.has(flag.id);
+    const msg = deleted ? null : (chatMessages.find((item) => item.id === flag.id) || null);
+    const banned = Boolean(msg && msg.uid && aiDoneBanned.has(msg.uid));
+    const li = document.createElement('li');
+    li.className = 'chat-ai-item' + (deleted || banned ? ' is-done' : '');
+    li.dataset.id = flag.id;
+    li.dataset.severity = flag.severity;
+
+    const head = document.createElement('div');
+    head.className = 'chat-ai-item-head';
+    const name = document.createElement('span');
+    name.className = 'chat-ai-author';
+    name.textContent = msg
+      ? (msg.displayName || 'عضو')
+      : (deleted ? 'رسالة محذوفة' : 'رسالة مش موجودة');
+    head.appendChild(name);
+
+    const severity = document.createElement('span');
+    severity.className = 'chat-ai-badge';
+    severity.dataset.severity = flag.severity;
+    severity.textContent = AI_SEVERITY_LABELS[flag.severity] || flag.severity;
+    head.appendChild(severity);
+
+    const category = document.createElement('span');
+    category.className = 'chat-ai-badge';
+    category.textContent = AI_CATEGORY_LABELS[flag.category] || AI_CATEGORY_LABELS.other;
+    head.appendChild(category);
+    li.appendChild(head);
+
+    if (msg) {
+      const text = document.createElement('p');
+      text.className = 'chat-ai-text';
+      const clean = String(msg.text || '');
+      text.textContent = clean.length > 160 ? `${clean.slice(0, 157)}…` : clean;
+      li.appendChild(text);
+    }
+    if (flag.reason) {
+      const reason = document.createElement('p');
+      reason.className = 'chat-ai-reason';
+      reason.textContent = `سبب الاقتراح: ${flag.reason}`;
+      li.appendChild(reason);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'chat-ai-item-actions';
+    if (msg) {
+      if (hasAdminPermission('chatBan') && msg.uid && msg.uid !== state.user.uid) {
+        const banBtn = document.createElement('button');
+        banBtn.type = 'button';
+        banBtn.className = 'btn btn-danger-ghost btn-sm';
+        banBtn.dataset.aiAction = 'ban';
+        banBtn.dataset.id = flag.id;
+        banBtn.textContent = banned ? 'تم الحظر' : 'حظر العضو';
+        banBtn.disabled = banned;
+        actions.appendChild(banBtn);
+      }
+      if (hasAdminPermission('chatDelete')) {
+        const deleteBtn = document.createElement('button');
+        deleteBtn.type = 'button';
+        deleteBtn.className = 'btn btn-ghost btn-sm';
+        deleteBtn.dataset.aiAction = 'delete';
+        deleteBtn.dataset.id = flag.id;
+        deleteBtn.textContent = 'حذف الرسالة';
+        actions.appendChild(deleteBtn);
+      }
+    } else if (deleted) {
+      const note = document.createElement('span');
+      note.className = 'muted chat-ai-done-note';
+      note.textContent = 'الرسالة دي اتحذفت.';
+      actions.appendChild(note);
+    }
+    if (actions.childElementCount > 0) li.appendChild(actions);
+    list.appendChild(li);
+  }
+  results.appendChild(list);
+}
+
+async function handleAiReview() {
+  if (!canUseAiReview() || aiReviewBusy) return;
+  if (!chatMessages.length) {
+    setAiStatus('مفيش رسايل تراجعها لسه.', 'error');
+    renderChatAi();
+    return;
+  }
+  const selected = chatMessages.slice(-AI_REVIEW_MAX_MESSAGES);
+  const payloadMessages = selected
+    .filter((msg) => msg && msg.id && typeof msg.text === 'string' && msg.text.trim())
+    .map((msg) => ({
+      id: String(msg.id).slice(0, 128),
+      author: String(msg.displayName || 'عضو').slice(0, 80),
+      text: String(msg.text).slice(0, 500),
+    }));
+  if (!payloadMessages.length) {
+    setAiStatus('مفيش رسايل تراجعها لسه.', 'error');
+    renderChatAi();
+    return;
+  }
+
+  aiReview = null;
+  aiDoneDeleted = new Set();
+  aiDoneBanned = new Set();
+  aiReviewBusy = true;
+  setAiStatus(`جاري مراجعة آخر ${payloadMessages.length} رسالة…`);
+  renderChatAi();
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_REVIEW_TIMEOUT_MS);
+  try {
+    let token = '';
+    try {
+      token = typeof backend.getIdToken === 'function' ? await backend.getIdToken() : '';
+    } catch {
+      token = '';
+    }
+    if (!token) {
+      setAiStatus(aiErrorMessage('unauthorized'), 'error');
+      return;
+    }
+    const response = await fetch(`${AI_REVIEW_ENDPOINT}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ messages: payloadMessages }),
+      signal: controller.signal,
+    });
+    let data = null;
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
+    }
+    if (!response.ok) {
+      const code = data && typeof data.error === 'string' ? data.error : 'ai_failed';
+      setAiStatus(aiErrorMessage(code), 'error');
+      return;
+    }
+    if (!data || data.ok !== true) {
+      setAiStatus(aiErrorMessage('ai_bad_response'), 'error');
+      return;
+    }
+    const validIds = new Set(payloadMessages.map((msg) => msg.id));
+    const flags = (Array.isArray(data.flags) ? data.flags : [])
+      .filter((flag) => flag && typeof flag.id === 'string' && validIds.has(flag.id))
+      .map((flag) => ({
+        id: flag.id,
+        category: AI_CATEGORY_LABELS[flag.category] ? flag.category : 'other',
+        severity: AI_SEVERITY_LABELS[flag.severity] ? flag.severity : 'medium',
+        reason: typeof flag.reason === 'string' ? flag.reason.slice(0, 300) : '',
+      }));
+    // Drop duplicate ids that a malformed response might contain.
+    const seen = new Set();
+    const uniqueFlags = flags.filter((flag) => {
+      if (seen.has(flag.id)) return false;
+      seen.add(flag.id);
+      return true;
+    });
+    aiReview = {
+      summary: typeof data.summary === 'string' ? data.summary.slice(0, 500) : '',
+      flags: uniqueFlags,
+      reviewed: payloadMessages.length,
+    };
+    aiDoneDeleted = new Set();
+    aiDoneBanned = new Set();
+    aiHealth = 'ready';
+    if (aiReview.flags.length) {
+      setAiStatus(`المراجعة خلصت: ${aiReview.flags.length} رسالة محتاجة انتباه.`);
+    } else {
+      setAiStatus(`المراجعة خلصت: مفيش حاجة مشبوهة في آخر ${payloadMessages.length} رسالة.`, 'success');
+    }
+  } catch (error) {
+    const isAbort = error && (error.name === 'AbortError' || error.name === 'TimeoutError');
+    setAiStatus(aiErrorMessage(isAbort ? 'ai_timeout' : 'ai_failed'), 'error');
+  } finally {
+    clearTimeout(timer);
+    aiReviewBusy = false;
+    renderChatAi();
+  }
+}
+
+function handleAiClear() {
+  aiReview = null;
+  aiDoneDeleted = new Set();
+  aiDoneBanned = new Set();
+  if (aiHealth === 'unconfigured') {
+    setAiStatus('مساعد الـ AI مش متفعّل لسه: لازم يتضاف مفتاح Gemini في إعدادات الـ Worker.', 'error');
+  } else if (aiHealth === 'offline') {
+    setAiStatus('مساعد الـ AI مش متاح دلوقتي؛ جرب تاني بعد شوية.', 'error');
+  } else if (aiHealth === 'checking') {
+    setAiStatus('جاري التأكد من توفر مساعد الـ AI…');
+  } else {
+    setAiStatus('');
+  }
+  renderChatAi();
+}
+
+async function handleChatAiResultsClick(event) {
+  const btn = event.target.closest('button[data-ai-action]');
+  if (!btn || !canUseAiReview() || !state.user || !aiReview) return;
+  const messageId = btn.getAttribute('data-id');
+  const msg = chatMessages.find((item) => item.id === messageId);
+  if (!msg) {
+    renderChatAi();
+    return;
+  }
+  const action = btn.getAttribute('data-ai-action');
+  if (action === 'delete') {
+    if (!hasAdminPermission('chatDelete')) return;
+    const ok = window.confirm('متأكد إنك عايز تحذف الرسالة دي؟ مش هترجع تاني.');
+    if (!ok) return;
+    btn.disabled = true;
+    try {
+      await backend.deleteChatMessage(messageId);
+      aiDoneDeleted.add(messageId);
+      showToast('تم حذف الرسالة', 'success');
+    } catch (error) {
+      showToast(firestoreErrorMessage(error), 'error');
+    }
+    renderChatAi();
+    return;
+  }
+  if (action === 'ban') {
+    if (!hasAdminPermission('chatBan')) return;
+    const uid = msg.uid;
+    if (!uid || uid === state.user.uid) return;
+    const name = msg.displayName || 'العضو ده';
+    const ok = window.confirm(`متأكد إنك عايز تحظر "${name}" من الشات؟ مش هيقدر يكتب تاني.`);
+    if (!ok) return;
+    btn.disabled = true;
+    try {
+      await backend.banUser({ uid, displayName: name, adminUid: state.user.uid });
+      aiDoneBanned.add(uid);
+      showToast('تم حظر العضو من الشات', 'success');
+    } catch (error) {
+      showToast(firestoreErrorMessage(error), 'error');
+    }
+    renderChatAi();
+  }
 }
 
 function renderChatMessages() {
@@ -3325,6 +3742,9 @@ function bindEvents() {
   if (els.chatMessages) {
     els.chatMessages.addEventListener('click', handleChatMessagesClick);
   }
+  if (els.chatAiReviewBtn) els.chatAiReviewBtn.addEventListener('click', handleAiReview);
+  if (els.chatAiClearBtn) els.chatAiClearBtn.addEventListener('click', handleAiClear);
+  if (els.chatAiResults) els.chatAiResults.addEventListener('click', handleChatAiResultsClick);
 
   // Admin screen
   els.adminBackBtn.addEventListener('click', () => {

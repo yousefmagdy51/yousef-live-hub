@@ -403,6 +403,12 @@ export function installFakeBackend(seed = {}) {
       emitAuth();
     },
 
+    async getIdToken() {
+      const user = currentUserRecord();
+      if (!user) throw fail('auth/no-current-user');
+      return `fake-id-token-${user.uid}`;
+    },
+
     async reloadUser() {
       return publicUser(currentUserRecord());
     },

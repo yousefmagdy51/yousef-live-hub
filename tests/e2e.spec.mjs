@@ -5,6 +5,7 @@
 //   - a routed live.json whose payload each test controls.
 import { test, expect } from '@playwright/test';
 import { installFakeBackend } from './fake-backend.mjs';
+import { AI_REVIEW_ENDPOINT } from '../config.js';
 
 const DB_KEY = '__ylh_fake_backend_v1';
 
@@ -186,6 +187,64 @@ async function loginAs(page, user) {
 async function logout(page) {
   await page.locator('#logout-btn').click();
   await expect(page.locator('#auth-screen')).toBeVisible();
+}
+
+const APP_ORIGIN = 'http://127.0.0.1:4173';
+const AI_NOT_CONFIGURED =
+  'مساعد الـ AI مش متفعّل لسه: لازم يتضاف مفتاح Gemini في إعدادات الـ Worker.';
+
+/**
+ * Mock the Cloudflare Worker AI review endpoint (config.js AI_REVIEW_ENDPOINT).
+ * `state.configured` controls GET /health; `state.reply` (object or function
+ * receiving the parsed request body) controls POST /review. All requests are
+ * recorded in `state.healthCalls` and `state.reviewCalls`.
+ */
+async function mockAiWorker(page, { configured = true, reply } = {}) {
+  const state = {
+    healthCalls: [],
+    reviewCalls: [],
+    configured,
+    reply: reply || { status: 200, body: { ok: true, reviewed: 0, summary: '', flags: [] } },
+  };
+  const cors = {
+    'Access-Control-Allow-Origin': APP_ORIGIN,
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Max-Age': '86400',
+  };
+  await page.route(`${AI_REVIEW_ENDPOINT}/**`, async (route) => {
+    const request = route.request();
+    if (request.method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: cors });
+      return;
+    }
+    const { pathname } = new URL(request.url());
+    if (pathname === '/health') {
+      state.healthCalls.push({ headers: request.headers() });
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: cors,
+        body: JSON.stringify({ ok: true, service: 'ylh-ai', configured: state.configured }),
+      });
+      return;
+    }
+    if (pathname === '/review') {
+      const body = request.postDataJSON();
+      state.reviewCalls.push({ headers: request.headers(), body });
+      const replyValue =
+        typeof state.reply === 'function' ? state.reply(body) : state.reply;
+      await route.fulfill({
+        status: replyValue.status || 200,
+        contentType: 'application/json',
+        headers: cors,
+        body: JSON.stringify(replyValue.body),
+      });
+      return;
+    }
+    await route.fulfill({ status: 404, headers: cors, body: '{}' });
+  });
+  return state;
 }
 
 // ---------------------------------------------------------------------------
@@ -1442,6 +1501,7 @@ test('chat requires sign-in and signed-in users can send messages', async ({ pag
   await expect(page.locator('#chat-mode-note')).toHaveText('أي حد مسجّل دخول يقدر يكتب.');
   await expect(page.locator('#chat-input')).toBeEnabled();
   await expect(page.locator('#chat-mode-toggle')).toBeHidden();
+  await expect(page.locator('#chat-ai-panel')).toBeHidden();
 
   await page.locator('#chat-input').fill('أهلاً يا شباب');
   await page.locator('#chat-send-btn').click();
@@ -2007,9 +2067,226 @@ test('restricted admin with channels, stats and chatMode permissions gets only t
   await expect(page.locator('#chat-mode-toggle')).toHaveText('وضع الشات: الأدمن فقط');
   await expect(page.locator('#chat-messages .chat-msg .chat-ban-btn')).toHaveCount(0);
   await expect(page.locator('#chat-messages .chat-msg .chat-delete-btn')).toHaveCount(0);
+  // No chatBan/chatDelete permission: the AI review panel stays hidden too.
+  await expect(page.locator('#chat-ai-panel')).toBeHidden();
   await page.locator('#chat-mode-toggle').click();
   await expect(page.locator('#toast')).toHaveText('تم: الكل يقدر يكتب');
   await expect(page.locator('#chat-mode-toggle')).toHaveText('وضع الشات: الكل يكتب');
   const mode = await page.evaluate(() => JSON.parse(localStorage.getItem('__ylh_fake_backend_v1')).chatMode);
   expect(mode).toBe('all');
+});
+
+// ---------------------------------------------------------------------------
+// Admin AI chat review (Cloudflare Worker + Gemini, optional)
+// ---------------------------------------------------------------------------
+
+test('owner reviews the chat with AI, then deletes and bans from the flagged results', async ({ page }) => {
+  const CONTENT_MOD = {
+    uid: 'content-ai-1',
+    email: 'content-ai@example.com',
+    password: 'contentpass123',
+    emailVerified: true,
+    displayName: 'مشرف المحتوى',
+    admin: true,
+    adminPermissions: ['channels', 'stats', 'chatMode'],
+  };
+  const seedMessages = [
+    { id: 'msg-seed-1', text: 'اشتروا من الرابط ده', uid: USER.uid, displayName: 'viewer', createdAt: '2026-12-30T10:00:00.000Z' },
+    { id: 'msg-seed-2', text: 'كلام وحش', uid: HELPER.uid, displayName: 'مساعد', createdAt: '2026-12-30T10:01:00.000Z' },
+    { id: 'msg-seed-3', text: 'صباح الخير', uid: USER.uid, displayName: 'viewer', createdAt: '2026-12-30T10:02:00.000Z' },
+  ];
+  await setupApp(page, {
+    seed: {
+      users: [USER, HELPER, ADMIN, CONTENT_MOD],
+      channels: [YT_CHANNEL],
+      chatMessages: seedMessages,
+    },
+  });
+  const worker = await mockAiWorker(page, {
+    reply: {
+      status: 200,
+      body: {
+        ok: true,
+        reviewed: 3,
+        summary: 'فيه رسالتين محتاجين مراجعة.',
+        flags: [
+          { id: 'msg-seed-1', category: 'spam', severity: 'medium', reason: 'رابط مشبوه' },
+          { id: 'msg-seed-2', category: 'abuse', severity: 'high', reason: 'شتيمة واضحة' },
+          // Unknown id: must be ignored by the client.
+          { id: 'msg-ghost', category: 'scam', severity: 'high', reason: 'مش موجودة' },
+        ],
+      },
+    },
+  });
+  await page.goto('/');
+
+  // Owner: the panel shows up and the Worker health check runs once.
+  await loginAs(page, ADMIN);
+  await page.locator('#bottom-nav-chat').click();
+  await expect(page.locator('#chat-screen')).toBeVisible();
+  const panel = page.locator('#chat-ai-panel');
+  await expect(panel).toBeVisible();
+  await expect.poll(() => worker.healthCalls.length).toBe(1);
+  await expect(page.locator('#chat-ai-status')).toHaveText('');
+  await expect(page.locator('#chat-ai-results')).toBeHidden();
+  await expect(page.locator('#chat-ai-clear-btn')).toBeHidden();
+
+  // Review: sends only { id, author, text } for the recent messages with the
+  // admin's Firebase ID token, and renders flags sorted by severity.
+  await page.locator('#chat-ai-review-btn').click();
+  await expect(page.locator('#chat-ai-results')).toBeVisible();
+  expect(worker.reviewCalls).toHaveLength(1);
+  const reviewCall = worker.reviewCalls[0];
+  expect(reviewCall.headers.authorization).toBe('Bearer fake-id-token-admin-1');
+  expect(reviewCall.body).toEqual({
+    messages: [
+      { id: 'msg-seed-1', author: 'viewer', text: 'اشتروا من الرابط ده' },
+      { id: 'msg-seed-2', author: 'مساعد', text: 'كلام وحش' },
+      { id: 'msg-seed-3', author: 'viewer', text: 'صباح الخير' },
+    ],
+  });
+  for (const sent of reviewCall.body.messages) {
+    expect(Object.keys(sent).sort()).toEqual(['author', 'id', 'text']);
+  }
+  const sentJson = JSON.stringify(reviewCall.body);
+  expect(sentJson).not.toContain('user-1');
+  expect(sentJson).not.toContain('helper-1');
+  expect(sentJson).not.toContain('@example.com');
+
+  const results = page.locator('#chat-ai-results');
+  await expect(results.locator('.chat-ai-summary')).toHaveText('فيه رسالتين محتاجين مراجعة.');
+  const items = results.locator('.chat-ai-item');
+  await expect(items).toHaveCount(2);
+  await expect(page.locator('#chat-ai-status')).toHaveText('المراجعة خلصت: 2 رسالة محتاجة انتباه.');
+  await expect(page.locator('#chat-ai-clear-btn')).toBeVisible();
+
+  const abuseItem = results.locator('.chat-ai-item[data-id="msg-seed-2"]');
+  await expect(abuseItem.locator('.chat-ai-author')).toHaveText('مساعد');
+  await expect(abuseItem.locator('.chat-ai-badge').nth(0)).toHaveText('خطورة عالية');
+  await expect(abuseItem.locator('.chat-ai-badge').nth(1)).toHaveText('إساءة');
+  await expect(abuseItem.locator('.chat-ai-text')).toHaveText('كلام وحش');
+  await expect(abuseItem.locator('.chat-ai-reason')).toHaveText('سبب الاقتراح: شتيمة واضحة');
+
+  const spamItem = results.locator('.chat-ai-item[data-id="msg-seed-1"]');
+  await expect(items.nth(0)).toHaveAttribute('data-id', 'msg-seed-2');
+  await expect(spamItem.locator('.chat-ai-author')).toHaveText('viewer');
+  await expect(spamItem.locator('.chat-ai-badge').nth(0)).toHaveText('خطورة متوسطة');
+  await expect(spamItem.locator('.chat-ai-badge').nth(1)).toHaveText('سبام');
+  await expect(spamItem.locator('.chat-ai-text')).toHaveText('اشتروا من الرابط ده');
+  await expect(spamItem.locator('button[data-ai-action="delete"]')).toHaveText('حذف الرسالة');
+  await expect(spamItem.locator('button[data-ai-action="ban"]')).toHaveText('حظر العضو');
+
+  // Delete the flagged message after confirming.
+  page.once('dialog', (dialog) => dialog.accept());
+  await spamItem.locator('button[data-ai-action="delete"]').click();
+  await expect(page.locator('#toast')).toHaveText('تم حذف الرسالة');
+  await expect(spamItem).toHaveClass(/is-done/);
+  await expect(spamItem.locator('button[data-ai-action]')).toHaveCount(0);
+  await expect(spamItem.locator('.chat-ai-done-note')).toHaveText('الرسالة دي اتحذفت.');
+  await expect(spamItem.locator('.chat-ai-text')).toHaveCount(0);
+  await expect(page.locator('#chat-messages .chat-msg')).toHaveCount(2);
+  let db = await readDb(page);
+  expect(db.chatMessages.map((message) => message.id)).toEqual(['msg-seed-2', 'msg-seed-3']);
+
+  // Ban the flagged member after confirming.
+  page.once('dialog', (dialog) => dialog.accept());
+  await abuseItem.locator('button[data-ai-action="ban"]').click();
+  await expect(page.locator('#toast')).toHaveText('تم حظر العضو من الشات');
+  await expect(abuseItem).toHaveClass(/is-done/);
+  const banBtn = abuseItem.locator('button[data-ai-action="ban"]');
+  await expect(banBtn).toHaveText('تم الحظر');
+  await expect(banBtn).toBeDisabled();
+  db = await readDb(page);
+  expect(db.chatBans[HELPER.uid]).toBeTruthy();
+
+  // Declining the confirm dialog does nothing.
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await abuseItem.locator('button[data-ai-action="delete"]').click();
+  await expect(page.locator('#chat-messages .chat-msg')).toHaveCount(2);
+  db = await readDb(page);
+  expect(db.chatMessages.map((message) => message.id)).toEqual(['msg-seed-2', 'msg-seed-3']);
+
+  // Hide the results.
+  await page.locator('#chat-ai-clear-btn').click();
+  await expect(page.locator('#chat-ai-results')).toBeHidden();
+  await expect(page.locator('#chat-ai-clear-btn')).toBeHidden();
+  await expect(page.locator('#chat-ai-status')).toHaveText('');
+
+  // A restricted admin without chatBan/chatDelete never sees the AI panel.
+  await page.locator('#chat-back-btn').click();
+  await logout(page);
+  await loginAs(page, CONTENT_MOD);
+  await page.locator('#bottom-nav-chat').click();
+  await expect(page.locator('#chat-screen')).toBeVisible();
+  await expect(panel).toBeHidden();
+  expect(worker.healthCalls).toHaveLength(1);
+});
+
+test('restricted chat moderator sees AI errors and empty results, members never get the panel', async ({ page }) => {
+  await setupApp(page, {
+    seed: {
+      users: [USER, ADMIN, CHAT_MOD],
+      channels: [YT_CHANNEL],
+      chatMessages: [SEED_CHAT_MESSAGE],
+    },
+  });
+  const worker = await mockAiWorker(page, {
+    configured: false,
+    reply: { status: 503, body: { error: 'ai_not_configured' } },
+  });
+  await page.goto('/');
+
+  // Restricted moderator (chatBan + chatDelete): panel is visible. The health
+  // check reports the missing Gemini key before any review is attempted.
+  await loginAs(page, CHAT_MOD);
+  await page.locator('#bottom-nav-chat').click();
+  const panel = page.locator('#chat-ai-panel');
+  await expect(panel).toBeVisible();
+  await expect.poll(() => worker.healthCalls.length).toBe(1);
+  const status = page.locator('#chat-ai-status');
+  await expect(status).toHaveText(AI_NOT_CONFIGURED);
+  await expect(status).toHaveClass(/is-error/);
+  await expect(page.locator('#chat-ai-results')).toBeHidden();
+
+  // Pressing review while unconfigured sends the request and maps the 503.
+  await page.locator('#chat-ai-review-btn').click();
+  await expect.poll(() => worker.reviewCalls.length).toBe(1);
+  expect(worker.reviewCalls[0].headers.authorization).toBe('Bearer fake-id-token-mod-1');
+  await expect(status).toHaveText(AI_NOT_CONFIGURED);
+  await expect(status).toHaveClass(/is-error/);
+  await expect(page.locator('#chat-ai-results')).toBeHidden();
+  await expect(page.locator('#chat-ai-clear-btn')).toBeHidden();
+  await expect(page.locator('#chat-ai-review-btn')).toBeEnabled();
+
+  // Once the Gemini key is configured, a clean review shows the success state.
+  worker.configured = true;
+  worker.reply = {
+    status: 200,
+    body: { ok: true, reviewed: 1, summary: 'الشات تمام.', flags: [] },
+  };
+  await page.locator('#chat-ai-review-btn').click();
+  await expect(status).toHaveText('المراجعة خلصت: مفيش حاجة مشبوهة في آخر 1 رسالة.');
+  await expect(status).toHaveClass(/is-success/);
+  await expect(page.locator('#chat-ai-results')).toBeVisible();
+  await expect(page.locator('#chat-ai-results .chat-ai-summary')).toHaveText('الشات تمام.');
+  await expect(page.locator('#chat-ai-results .chat-ai-item')).toHaveCount(0);
+  expect(worker.reviewCalls).toHaveLength(2);
+
+  // A later failure clears the stale results and shows the mapped error.
+  worker.reply = { status: 429, body: { error: 'rate_limited' } };
+  await page.locator('#chat-ai-review-btn').click();
+  await expect(status).toHaveText('طلبات كتير على الـ AI؛ استنى دقيقة وجرب تاني.');
+  await expect(status).toHaveClass(/is-error/);
+  await expect(page.locator('#chat-ai-results')).toBeHidden();
+  await expect(page.locator('#chat-ai-clear-btn')).toBeHidden();
+  expect(worker.reviewCalls).toHaveLength(3);
+
+  // A regular member does not see the AI panel and no review is requested.
+  await page.locator('#chat-back-btn').click();
+  await logout(page);
+  await loginAs(page, USER);
+  await page.locator('#bottom-nav-chat').click();
+  await expect(page.locator('#chat-screen')).toBeVisible();
+  await expect(panel).toBeHidden();
+  expect(worker.reviewCalls).toHaveLength(3);
 });

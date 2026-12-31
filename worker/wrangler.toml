@@ -1,0 +1,18 @@
+# Cloudflare Worker for the optional admin AI chat review.
+# Deploy from this folder:  npx wrangler deploy
+# Secret (never commit):    npx wrangler secret put GEMINI_API_KEY
+#   or add GEMINI_API_KEY under Settings -> Variables and Secrets in the
+#   Cloudflare dashboard (Workers & Pages -> ylh-ai).
+name = "ylh-ai"
+main = "index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Public web config (same values as config.js) used to verify Firebase ID
+# tokens and read the caller's admins/{uid} document.
+FIREBASE_PROJECT_ID = "yousef-live-hub"
+FIREBASE_API_KEY = "AIzaSyAibhm5iIY2UGs_mdFHiNiqxT05RDTdT2M"
+# Gemini model used for moderation (override after deploy if needed).
+GEMINI_MODEL = "gemini-3.5-flash"
+# Origins allowed to call this Worker (comma separated, no trailing slash).
+ALLOWED_ORIGINS = "https://yousefmagdy51.github.io,http://localhost:4173,http://127.0.0.1:4173"

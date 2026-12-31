@@ -17,3 +17,8 @@ export const FIREBASE_SDK_VERSION = '11.6.0';
 
 // How often the home page re-reads live.json (FR-HOME-5).
 export const LIVE_POLL_INTERVAL_MS = 60 * 1000;
+
+// Optional Cloudflare Worker endpoint for the admin-only AI chat review
+// (worker/index.js). It is public (no secrets in the browser); the Gemini key
+// lives in the Worker. Leave empty ('') to hide the feature.
+export const AI_REVIEW_ENDPOINT = 'https://ylh-ai.quiver-seismosaurus-e4c.workers.dev';
