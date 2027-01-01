@@ -213,6 +213,9 @@
           </span>
           <div class="home-identity-text">
             <h1 class="brand-name home-title">يوسف لايف هب</h1>
+            <p id="home-user-name-row" class="home-user-name-row" hidden>
+              <span id="home-user-name"></span>
+            </p>
             <p class="home-email-row">
               <span id="home-user-avatar" class="user-avatar user-avatar-sm home-user-avatar" aria-hidden="true"></span>
               <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M4 5.5h16c.8 0 1.5.7 1.5 1.5v10c0 .8-.7 1.5-1.5 1.5H4c-.8 0-1.5-.7-1.5-1.5V7c0-.8.7-1.5 1.5-1.5zm.6 2 7.4 5.3 7.4-5.3H4.6z"/></svg>
@@ -329,9 +332,35 @@
       <section class="account-zone" id="account-zone" aria-labelledby="account-heading">
         <div class="account-zone-text">
           <h2 id="account-heading" class="section-title section-title-small">إدارة الحساب</h2>
-          <p class="account-zone-sub">يمكنك حذف حسابك نهائيًا في أي وقت.</p>
+          <p class="account-zone-sub">ظبط اسمك الظاهر داخل البرنامج، أو احذف حسابك نهائيًا في أي وقت.</p>
         </div>
-        <button id="delete-account-btn" class="btn btn-danger-ghost" type="button">حذف حسابي</button>
+
+        <form id="alias-form" class="alias-form" novalidate>
+          <div class="alias-current">
+            <span id="alias-avatar" class="user-avatar alias-avatar" aria-hidden="true"></span>
+            <div class="alias-current-text">
+              <p id="alias-current-name" class="alias-current-name">—</p>
+              <p id="alias-current-email" class="alias-current-email" dir="ltr"></p>
+            </div>
+          </div>
+
+          <div class="field alias-field">
+            <label for="alias-name-input">الاسم المستعار</label>
+            <input id="alias-name-input" type="text" maxlength="30" autocomplete="nickname" placeholder="مثال: أبو يوسف" aria-describedby="alias-hint">
+            <p id="alias-hint" class="field-hint">الاسم ده بيظهر في الشات وجنب صورتك داخل البرنامج، وتسجيل دخولك بالجيميل أو الإيميل زي ما هو — مش بيتغيّر.</p>
+          </div>
+          <p id="alias-message" class="form-message" role="status" hidden></p>
+
+          <div class="alias-actions">
+            <button id="alias-save-btn" class="btn btn-primary" type="submit">حفظ الاسم</button>
+            <button id="alias-clear-btn" class="btn btn-ghost" type="button" hidden>رجوع للاسم الأصلي</button>
+          </div>
+        </form>
+
+        <div class="account-danger-row">
+          <p class="account-zone-sub">حذف الحساب نهائي ومش ممكن التراجع عنه.</p>
+          <button id="delete-account-btn" class="btn btn-danger-ghost" type="button">حذف حسابي</button>
+        </div>
       </section>
     </main>
 

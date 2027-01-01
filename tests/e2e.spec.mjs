@@ -1378,6 +1378,115 @@ test.describe('animated promo background with reduced motion', () => {
   });
 });
 
+test('Google user can set an in-app alias name that persists, shows at home and in chat', async ({ page }) => {
+  await setupApp(page, {
+    seed: { users: [USER], googleUser: GOOGLE_USER, googlePopup: 'success' },
+  });
+  await page.goto('/');
+  await page.locator('#google-btn').click();
+  await expect(page.locator('#home-screen')).toBeVisible();
+  await expect(page.locator('#home-user-name-row')).toBeHidden();
+  await expect(page.locator('#alias-current-name')).toHaveText('Google User');
+
+  await page.locator('#bottom-nav-account').click();
+  await page.locator('#alias-name-input').fill('اسم مستعار');
+  await page.locator('#alias-save-btn').click();
+
+  await expect(page.locator('#alias-message')).toHaveText('تم حفظ الاسم المستعار');
+  await expect(page.locator('#home-user-name-row')).toBeVisible();
+  await expect(page.locator('#home-user-name')).toHaveText('اسم مستعار');
+  await expect(page.locator('#alias-current-name')).toHaveText('اسم مستعار');
+  // Sign-in itself is unchanged: the Gmail address still shows as the account.
+  await expect(page.locator('#home-user-email')).toHaveText(GOOGLE_USER.email);
+  await expect(page.locator('#home-user-avatar .user-avatar-initial')).toHaveText('ا');
+
+  const db = await readDb(page);
+  const googleRecord = db.users.find((user) => user.uid === GOOGLE_USER.uid);
+  expect(googleRecord.aliasName).toBe('اسم مستعار');
+  // The provider (Google) name is never overwritten by the in-app alias.
+  expect(googleRecord.displayName).toBe('Google User');
+
+  // A user can only change their own alias.
+  const foreignError = await page.evaluate(async () => {
+    try {
+      await window.__YLH_TEST_BACKEND__.setAliasName('someone-else', 'هاكر');
+      return '';
+    } catch (error) {
+      return error && error.code ? error.code : String(error);
+    }
+  });
+  expect(foreignError).toBe('permission-denied');
+
+  // The alias survives a reload (stored server-side, not just in the page).
+  await page.reload();
+  await expect(page.locator('#home-screen')).toBeVisible();
+  await expect(page.locator('#home-user-name')).toHaveText('اسم مستعار');
+  await expect(page.locator('#alias-name-input')).toHaveValue('اسم مستعار');
+
+  // New chat messages are sent under the alias, not the Google name.
+  await page.locator('#bottom-nav-chat').click();
+  await expect(page.locator('#chat-screen')).toBeVisible();
+  await page.locator('#chat-input').fill('أهلاً بالجميع');
+  await page.locator('#chat-send-btn').click();
+  await expect(page.locator('#chat-messages .chat-msg')).toHaveCount(1);
+  await expect(page.locator('#chat-messages .chat-msg .chat-msg-text')).toHaveText('أهلاً بالجميع');
+  await expect(page.locator('#chat-messages')).toContainText('اسم مستعار');
+  await expect(page.locator('#chat-messages')).not.toContainText('Google User');
+});
+
+test('alias name validates input and clearing it restores the original name', async ({ page }) => {
+  await setupApp(page, { seed: { users: [USER], channels: [YT_CHANNEL] } });
+  await page.goto('/');
+  await loginAs(page, USER);
+
+  // USER has no provider display name, so the original shown name is the
+  // email prefix.
+  await expect(page.locator('#alias-current-name')).toHaveText('viewer');
+  await expect(page.locator('#alias-clear-btn')).toBeHidden();
+
+  await page.locator('#bottom-nav-account').click();
+
+  await page.locator('#alias-name-input').fill('');
+  await page.locator('#alias-save-btn').click();
+  await expect(page.locator('#alias-message')).toHaveText('اكتب الاسم المستعار الأول');
+
+  await page.locator('#alias-name-input').fill('أ');
+  await page.locator('#alias-save-btn').click();
+  await expect(page.locator('#alias-message')).toHaveText('الاسم المستعار قصير أوي، لازم 2 حروف على الأقل');
+
+  await page.evaluate(() => {
+    document.getElementById('alias-name-input').value = 'أ'.repeat(31);
+  });
+  await page.locator('#alias-save-btn').click();
+  await expect(page.locator('#alias-message')).toHaveText('الاسم المستعار طويل أوي، الحد 30 حرف');
+
+  // Extra whitespace is collapsed before saving.
+  await page.locator('#alias-name-input').fill('  يوسف   مجدي  ');
+  await page.locator('#alias-save-btn').click();
+  await expect(page.locator('#alias-message')).toHaveText('تم حفظ الاسم المستعار');
+  await expect(page.locator('#home-user-name')).toHaveText('يوسف مجدي');
+  await expect(page.locator('#alias-clear-btn')).toBeVisible();
+
+  let db = await readDb(page);
+  expect(db.users.find((user) => user.uid === USER.uid).aliasName).toBe('يوسف مجدي');
+
+  await page.locator('#alias-clear-btn').click();
+  await expect(page.locator('#alias-message')).toHaveText('رجعنا لاسمك الأصلي');
+  await expect(page.locator('#home-user-name-row')).toBeHidden();
+  await expect(page.locator('#alias-current-name')).toHaveText('viewer');
+  await expect(page.locator('#alias-name-input')).toHaveValue('');
+  await expect(page.locator('#alias-clear-btn')).toBeHidden();
+
+  db = await readDb(page);
+  expect(db.users.find((user) => user.uid === USER.uid).aliasName).toBe('');
+  const localAlias = await page.evaluate((uid) => window.localStorage.getItem(`ylh-alias:${uid}`), USER.uid);
+  expect(localAlias).toBeNull();
+
+  await page.reload();
+  await expect(page.locator('#home-screen')).toBeVisible();
+  await expect(page.locator('#alias-current-name')).toHaveText('viewer');
+});
+
 test('live notifications can be enabled after browser permission is granted', async ({ page }) => {
   await page.addInitScript(() => {
     window.Notification = class FakeNotification {

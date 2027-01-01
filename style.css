@@ -3662,3 +3662,104 @@ html.app-bg-paused .app-bg-sheen {
     opacity: 0.32;
   }
 }
+
+/* ==========================================================================
+   In-app alias name ("الاسم المستعار") inside the account zone (v2.8.8)
+   ========================================================================== */
+
+.home-user-name-row {
+  margin-top: 0.15rem;
+  font-size: 0.92rem;
+  font-weight: 800;
+  line-height: 1.5;
+  color: var(--home-ink);
+}
+
+#home-user-name {
+  overflow-wrap: anywhere;
+}
+
+.home-screen .account-zone {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1rem;
+}
+
+.alias-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  width: 100%;
+  padding-top: 1rem;
+  border-top: 1px solid var(--home-border);
+}
+
+.alias-current {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.alias-avatar {
+  flex: none;
+}
+
+.alias-current-text {
+  min-width: 0;
+}
+
+.alias-current-name {
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1.45;
+  color: var(--home-ink);
+  overflow-wrap: anywhere;
+}
+
+.alias-current-email {
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--home-muted);
+  overflow-wrap: anywhere;
+}
+
+.alias-field {
+  margin: 0;
+}
+
+.alias-field input {
+  background: var(--home-glass);
+  border-color: var(--home-border-strong);
+  color: var(--home-ink);
+}
+
+.alias-field input:focus {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 22%, transparent);
+}
+
+.alias-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.alias-actions .btn {
+  flex: 1 1 140px;
+}
+
+.account-danger-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+  width: 100%;
+  padding-top: 1rem;
+  border-top: 1px solid var(--home-border);
+}
+
+.account-danger-row .account-zone-sub {
+  margin: 0;
+}

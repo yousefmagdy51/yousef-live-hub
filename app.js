@@ -82,6 +82,8 @@ const els = {
   // Home screen
   homeScreen: $('home-screen'),
   homeUserEmail: $('home-user-email'),
+  homeUserNameRow: $('home-user-name-row'),
+  homeUserName: $('home-user-name'),
   homeUserAvatar: $('home-user-avatar'),
   shareOpenBtn: $('share-open-btn'),
   refreshLiveBtn: $('refresh-live-btn'),
@@ -101,6 +103,14 @@ const els = {
   channelsList: $('channels-list'),
   deleteAccountBtn: $('delete-account-btn'),
   accountZone: $('account-zone'),
+  aliasForm: $('alias-form'),
+  aliasAvatar: $('alias-avatar'),
+  aliasCurrentName: $('alias-current-name'),
+  aliasCurrentEmail: $('alias-current-email'),
+  aliasNameInput: $('alias-name-input'),
+  aliasSaveBtn: $('alias-save-btn'),
+  aliasClearBtn: $('alias-clear-btn'),
+  aliasMessage: $('alias-message'),
   bottomNavHome: $('bottom-nav-home'),
   bottomNavAccount: $('bottom-nav-account'),
   bottomNavStats: $('bottom-nav-stats'),
@@ -452,9 +462,94 @@ function hasAdminPermission(permission) {
 
 function userDisplayName(user) {
   if (!user) return 'عضو';
+  // The in-app alias (if the user set one) always wins over the name that
+  // came from the sign-in provider (e.g. the Google account name).
+  if (typeof user.aliasName === 'string' && user.aliasName.trim()) return user.aliasName.trim();
   if (user.displayName) return user.displayName;
   if (user.email) return user.email.split('@')[0];
   return 'عضو';
+}
+
+// ---------------------------------------------------------------------------
+// In-app alias name ("الاسم المستعار")
+// ---------------------------------------------------------------------------
+// Signing in with Google (or email/password) never changes: the alias is
+// only the name shown inside the app (home header + chat). It is stored in
+// Firestore at `users/{uid}` (`aliasName`), mirrored to a per-user
+// localStorage fallback so the chosen name still applies on this device if
+// the Firestore rules have not been published yet. The Auth profile
+// displayName is deliberately left untouched, so clearing the alias goes
+// straight back to the original provider name.
+
+const ALIAS_MIN_LENGTH = 2;
+const ALIAS_MAX_LENGTH = 30;
+const ALIAS_STORAGE_PREFIX = 'ylh-alias:';
+
+function aliasStorageKey(uid) {
+  return uid ? `${ALIAS_STORAGE_PREFIX}${uid}` : '';
+}
+
+function normalizeAliasName(value) {
+  return String(value || '')
+    // Drop control characters, then collapse whitespace runs to one space.
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function validateAliasName(value) {
+  const alias = normalizeAliasName(value);
+  if (!alias) return 'اكتب الاسم المستعار الأول';
+  if (Array.from(alias).length < ALIAS_MIN_LENGTH) {
+    return `الاسم المستعار قصير أوي، لازم ${ALIAS_MIN_LENGTH} حروف على الأقل`;
+  }
+  if (Array.from(alias).length > ALIAS_MAX_LENGTH) {
+    return `الاسم المستعار طويل أوي، الحد ${ALIAS_MAX_LENGTH} حرف`;
+  }
+  if (/[<>]/.test(alias)) return 'الاسم المستعار ماينفعش يكون فيه < أو >';
+  return '';
+}
+
+function readLocalAlias(uid) {
+  const key = aliasStorageKey(uid);
+  if (!key) return '';
+  try {
+    return normalizeAliasName(window.localStorage.getItem(key)).slice(0, ALIAS_MAX_LENGTH);
+  } catch {
+    return '';
+  }
+}
+
+function writeLocalAlias(uid, alias) {
+  const key = aliasStorageKey(uid);
+  if (!key) return;
+  try {
+    if (alias) window.localStorage.setItem(key, alias);
+    else window.localStorage.removeItem(key);
+  } catch {
+    // Ignore storage failures (private mode / quota).
+  }
+}
+
+let aliasBusy = false;
+
+function syncAliasUI() {
+  const user = state.user;
+  const alias = user && typeof user.aliasName === 'string' ? user.aliasName.trim() : '';
+  const shownName = userDisplayName(user);
+
+  if (els.homeUserNameRow) els.homeUserNameRow.hidden = !alias;
+  if (els.homeUserName) els.homeUserName.textContent = alias;
+  if (els.aliasCurrentName) els.aliasCurrentName.textContent = user ? shownName : '—';
+  if (els.aliasCurrentEmail) els.aliasCurrentEmail.textContent = user ? user.email || '' : '';
+  if (els.aliasAvatar) {
+    fillAvatar(els.aliasAvatar, user ? user.photoURL : '', shownName, user ? user.uid : 'guest');
+  }
+  if (els.aliasClearBtn) els.aliasClearBtn.hidden = !alias;
+  // Never clobber text the user is typing right now.
+  if (els.aliasNameInput && document.activeElement !== els.aliasNameInput) {
+    els.aliasNameInput.value = alias;
+  }
 }
 
 function avatarInitial(name) {
@@ -1082,6 +1177,33 @@ async function createFirebaseBackend() {
       return toUser(auth.currentUser);
     },
 
+    // In-app alias name stored at users/{uid}.aliasName. The Auth profile
+    // displayName (usually the Google account name) is never touched, so
+    // clearing the alias restores the provider name everywhere.
+    async getAliasName(uid) {
+      if (!uid || !auth.currentUser || auth.currentUser.uid !== uid) return '';
+      const snapshot = await storeSdk.getDoc(storeSdk.doc(db, 'users', uid));
+      if (!snapshot.exists()) return '';
+      const data = snapshot.data() || {};
+      return typeof data.aliasName === 'string' ? data.aliasName.trim().slice(0, 30) : '';
+    },
+
+    async setAliasName(uid, aliasName) {
+      const user = auth.currentUser;
+      if (!user || user.uid !== uid) {
+        const error = new Error('no current user');
+        error.code = 'auth/no-current-user';
+        throw error;
+      }
+      const clean = String(aliasName || '').trim();
+      await storeSdk.setDoc(
+        storeSdk.doc(db, 'users', uid),
+        { aliasName: clean, updatedAt: storeSdk.serverTimestamp() },
+        { merge: true },
+      );
+      return clean;
+    },
+
     async deleteAccount() {
       const user = auth.currentUser;
       if (!user) {
@@ -1096,6 +1218,12 @@ async function createFirebaseBackend() {
         await storeSdk.deleteDoc(storeSdk.doc(db, 'admins', user.uid));
       } catch {
         // permission-denied is expected with the mandated rules.
+      }
+      // Best-effort cleanup of the in-app alias profile document.
+      try {
+        await storeSdk.deleteDoc(storeSdk.doc(db, 'users', user.uid));
+      } catch {
+        // Ignore: the Auth account deletion below is what matters.
       }
       await authSdk.deleteUser(user);
     },
@@ -1563,6 +1691,7 @@ function updateHomeHeader() {
   if (els.homeUserAvatar) {
     fillAvatar(els.homeUserAvatar, user ? user.photoURL : '', userDisplayName(user), user ? user.uid : 'guest');
   }
+  syncAliasUI();
   els.verifyNotice.hidden = !(user && !user.emailVerified);
   const isAdmin = Boolean(user && state.isAdmin);
   els.adminOpenBtn.hidden = !isAdmin;
@@ -2978,6 +3107,29 @@ async function onAuthUser(user) {
   currentUid = user.uid;
   state.user = user;
 
+  // Hydrate the in-app alias name before anything renders the user name:
+  // Firestore (`users/{uid}`) is authoritative when reachable; the
+  // per-device localStorage copy is only a fallback (e.g. before the
+  // Firestore rules for `users` are published).
+  if (typeof backend.getAliasName === 'function') {
+    try {
+      const serverAlias = normalizeAliasName(await backend.getAliasName(user.uid));
+      if (epoch !== authEpoch) return;
+      if (state.user && state.user.uid === user.uid) {
+        state.user.aliasName = serverAlias;
+        writeLocalAlias(user.uid, serverAlias);
+      }
+    } catch {
+      if (epoch !== authEpoch) return;
+      const localAlias = readLocalAlias(user.uid);
+      if (localAlias && state.user && state.user.uid === user.uid) state.user.aliasName = localAlias;
+    }
+  } else {
+    const localAlias = readLocalAlias(user.uid);
+    if (localAlias) state.user.aliasName = localAlias;
+  }
+  if (els.aliasMessage) hideFormMessage(els.aliasMessage);
+
   if (isNewUser) {
     stopChatSubscriptions();
     stopAdminSubscriptions();
@@ -3057,6 +3209,85 @@ async function handleLogout() {
   } catch (error) {
     showToast(authErrorMessage(error), 'error');
   }
+}
+
+async function handleAliasSubmit(event) {
+  event.preventDefault();
+  if (!backend || !state.user || aliasBusy) return;
+
+  const alias = normalizeAliasName(els.aliasNameInput ? els.aliasNameInput.value : '');
+  const validationError = validateAliasName(alias);
+  if (validationError) {
+    if (els.aliasMessage) showFormMessage(els.aliasMessage, validationError);
+    if (els.aliasNameInput) els.aliasNameInput.focus();
+    return;
+  }
+  if (els.aliasMessage) hideFormMessage(els.aliasMessage);
+
+  aliasBusy = true;
+  setBusy(els.aliasSaveBtn, true);
+  if (els.aliasClearBtn) els.aliasClearBtn.disabled = true;
+  let savedOnServer = false;
+  try {
+    if (typeof backend.setAliasName === 'function') {
+      await backend.setAliasName(state.user.uid, alias);
+      savedOnServer = true;
+    }
+  } catch {
+    // Rules not published yet / offline: keep the name on this device only
+    // (localStorage fallback) and tell the user honestly instead of failing.
+    savedOnServer = false;
+  } finally {
+    aliasBusy = false;
+    setBusy(els.aliasSaveBtn, false);
+    if (els.aliasClearBtn) els.aliasClearBtn.disabled = false;
+  }
+
+  if (!state.user) return;
+  state.user.aliasName = alias;
+  writeLocalAlias(state.user.uid, alias);
+  if (els.aliasNameInput) els.aliasNameInput.value = alias;
+  updateHomeHeader();
+
+  if (savedOnServer) {
+    if (els.aliasMessage) showFormMessage(els.aliasMessage, 'تم حفظ الاسم المستعار', 'success');
+    showToast('تم حفظ الاسم المستعار', 'success');
+  } else {
+    if (els.aliasMessage) {
+      showFormMessage(els.aliasMessage, 'اتحفظ الاسم على الجهاز ده بس دلوقتي، وهيتزامن مع باقي أجهزتك لما يتوصل بالحساب', 'success');
+    }
+    showToast('اتحفظ الاسم على الجهاز ده', 'success');
+  }
+}
+
+async function handleAliasClear() {
+  if (!backend || !state.user || aliasBusy) return;
+  const uid = state.user.uid;
+
+  aliasBusy = true;
+  setBusy(els.aliasSaveBtn, true);
+  if (els.aliasClearBtn) els.aliasClearBtn.disabled = true;
+  if (els.aliasMessage) hideFormMessage(els.aliasMessage);
+  try {
+    if (typeof backend.setAliasName === 'function') {
+      await backend.setAliasName(uid, '');
+    }
+  } catch {
+    // Local fallback below still clears the name on this device.
+  } finally {
+    aliasBusy = false;
+    setBusy(els.aliasSaveBtn, false);
+    if (els.aliasClearBtn) els.aliasClearBtn.disabled = false;
+  }
+
+  if (!state.user || state.user.uid !== uid) return;
+  state.user.aliasName = '';
+  writeLocalAlias(uid, '');
+  if (els.aliasNameInput) els.aliasNameInput.value = '';
+  updateHomeHeader();
+  if (els.aliasMessage) showFormMessage(els.aliasMessage, 'رجعنا لاسمك الأصلي', 'success');
+  showToast('رجعنا لاسمك الأصلي', 'success');
+  if (els.aliasNameInput) els.aliasNameInput.focus();
 }
 
 async function handleDeleteAccount() {
@@ -3192,7 +3423,7 @@ function registerServiceWorker() {
   else window.addEventListener('load', start, { once: true });
 }
 
-const APP_VERSION = '2.8.7';
+const APP_VERSION = '2.8.8';
 const APP_RELEASE_URL = 'https://github.com/yousefmagdy51/yousef-live-hub/releases/latest';
 
 function isNativeDesktop() {
@@ -4895,6 +5126,13 @@ function bindEvents() {
   els.logoutBtn.addEventListener('click', handleLogout);
   els.retryChannelsBtn.addEventListener('click', restartChannelsSubscription);
   els.deleteAccountBtn.addEventListener('click', handleDeleteAccount);
+  if (els.aliasForm) els.aliasForm.addEventListener('submit', handleAliasSubmit);
+  if (els.aliasClearBtn) els.aliasClearBtn.addEventListener('click', handleAliasClear);
+  if (els.aliasNameInput) {
+    els.aliasNameInput.addEventListener('input', () => {
+      if (els.aliasMessage) hideFormMessage(els.aliasMessage);
+    });
+  }
 
   // Tournament registration
   els.tournamentOpenBtn.addEventListener('click', () => {

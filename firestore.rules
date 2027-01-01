@@ -98,6 +98,23 @@ service cloud.firestore {
       allow delete: if isOwner() && request.auth.uid != uid;
     }
 
+    // Per-user profile shown inside the app. Only the owner can read or
+    // write their own document, and only the in-app alias name is stored:
+    // signing in with Google/email is unaffected, and old chat messages keep
+    // the name snapshot they were sent with.
+    match /users/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list: if false;
+      allow create, update: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['aliasName', 'updatedAt'])
+        && (!('aliasName' in request.resource.data)
+          || (request.resource.data.aliasName is string
+            && request.resource.data.aliasName.size() <= 80))
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
     // Anonymous usage counters shown in the admin dashboard. Each document
     // holds only an event type and the server timestamp; nobody can read
     // individual events without the stats permission.

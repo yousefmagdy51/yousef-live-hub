@@ -58,6 +58,7 @@ export function installFakeBackend(seed = {}) {
         password: user.password === undefined ? 'password123' : user.password,
         emailVerified: user.emailVerified !== false,
         displayName: user.displayName || '',
+        aliasName: user.aliasName || '',
         photoURL: user.photoURL || '',
       });
       if (user.admin) {
@@ -150,6 +151,7 @@ export function installFakeBackend(seed = {}) {
       email: user.email,
       emailVerified: user.emailVerified === true,
       displayName: user.displayName || '',
+      aliasName: user.aliasName || '',
       photoURL: user.photoURL || '',
     };
   }
@@ -340,6 +342,7 @@ export function installFakeBackend(seed = {}) {
         password: null,
         emailVerified: true,
         displayName: googleUser.displayName || '',
+        aliasName: googleUser.aliasName || '',
         photoURL: googleUser.photoURL || '',
       };
       db.users.push(user);
@@ -378,6 +381,7 @@ export function installFakeBackend(seed = {}) {
         password: String(password),
         emailVerified: false,
         displayName: '',
+        aliasName: '',
         photoURL: '',
       };
       db.users.push(user);
@@ -431,6 +435,31 @@ export function installFakeBackend(seed = {}) {
 
     async reloadUser() {
       return publicUser(currentUserRecord());
+    },
+
+    // In-app alias name (`users/{uid}.aliasName` in production). Only the
+    // signed-in owner can read or change their own alias; the Auth profile
+    // displayName is left untouched so clearing restores the provider name.
+    async getAliasName(uid) {
+      const user = requireSignedIn();
+      if (uid !== user.uid) throw fail('permission-denied');
+      return user.aliasName || '';
+    },
+
+    async setAliasName(uid, aliasName) {
+      const user = requireSignedIn();
+      if (uid !== user.uid) throw fail('permission-denied');
+      const clean = String(aliasName || '')
+        .replace(/[\u0000-\u001f\u007f]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (clean) {
+        const chars = Array.from(clean).length;
+        if (chars < 2 || chars > 30 || /[<>]/.test(clean)) throw fail('invalid-argument');
+      }
+      user.aliasName = clean;
+      persist();
+      return clean;
     },
 
     async deleteAccount() {
