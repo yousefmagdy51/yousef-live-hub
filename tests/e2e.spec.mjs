@@ -2676,6 +2676,18 @@ test('support sheet shows the donation link and copyable cash wallets', async ({
   await expect(donateLink).toHaveAttribute('target', '_blank');
   await expect(donateLink).toHaveAttribute('rel', 'noopener noreferrer');
 
+  // The donation URL itself is shown (clickable + copyable) under the button.
+  const donateUrlLink = page.locator('#support-donate-url');
+  await expect(donateUrlLink).toBeVisible();
+  await expect(donateUrlLink).toHaveText(SUPPORT_TEST_CONFIG.donationUrl);
+  await expect(donateUrlLink).toHaveAttribute('href', SUPPORT_TEST_CONFIG.donationUrl);
+  await expect(donateUrlLink).toHaveAttribute('target', '_blank');
+  await expect(donateUrlLink).toHaveAttribute('rel', 'noopener noreferrer');
+  await page.locator('.support-donate-copy').click();
+  expect(await page.evaluate(() => window.__copied)).toBe(SUPPORT_TEST_CONFIG.donationUrl);
+  await expect(page.locator('#support-message')).toHaveText('تم نسخ رابط الدعم');
+  await expect(page.locator('#toast')).toHaveText('تم نسخ الرابط');
+
   const wallets = page.locator('#support-wallets .support-wallet');
   await expect(wallets).toHaveCount(2);
   await expect(wallets.nth(0).locator('.support-wallet-label')).toHaveText('فودافون كاش');
@@ -3152,6 +3164,10 @@ test('landing and footer support sheets include a donation link saved in the sec
   await expect(donateLink).toBeVisible();
   await expect(donateLink).toHaveText('تبرع للتطبيق');
   await expect(donateLink).toHaveAttribute('href', 'https://tikalert-eg.com/mgrimci9');
+  const donateUrlLink = page.locator('#support-donate-url');
+  await expect(donateUrlLink).toBeVisible();
+  await expect(donateUrlLink).toHaveText('https://tikalert-eg.com/mgrimci9');
+  await expect(donateUrlLink).toHaveAttribute('href', 'https://tikalert-eg.com/mgrimci9');
   await expect(page.locator('.support-donate-btn')).toHaveCount(1);
   let wallets = page.locator('#support-wallets .support-wallet');
   await expect(wallets).toHaveCount(2);
@@ -3196,6 +3212,11 @@ test('landing and footer support sheets include a donation link saved in the sec
     'href',
     'https://tikalert-eg.com/mgrimci9'
   );
+  await expect(page.locator('#support-donate-url')).toBeVisible();
+  await expect(page.locator('#support-donate-url')).toHaveText('https://tikalert-eg.com/mgrimci9');
+  await page.locator('.support-donate-copy').click();
+  expect(await page.evaluate(() => window.__copied)).toBe('https://tikalert-eg.com/mgrimci9');
+  await expect(page.locator('#support-message')).toHaveText('تم نسخ رابط الدعم');
   wallets = page.locator('#support-wallets .support-wallet');
   await expect(wallets).toHaveCount(1);
   await expect(wallets.nth(0).locator('.support-wallet-label')).toHaveText('محمد');
@@ -3239,6 +3260,13 @@ test('combined app support sheet shows both donation links when both slots have 
   await expect(links.nth(1)).toHaveAttribute('href', 'https://example.com/donate/mogrem');
   await expect(links.nth(1)).toHaveAttribute('target', '_blank');
   await expect(links.nth(1)).toHaveAttribute('rel', 'noopener noreferrer');
+  const urlLinks = page.locator('.support-donate-url');
+  await expect(urlLinks).toHaveCount(2);
+  await expect(urlLinks.nth(0)).toHaveAttribute('id', 'support-donate-url');
+  await expect(urlLinks.nth(0)).toHaveText('https://example.com/donate/joe');
+  await expect(urlLinks.nth(0)).toHaveAttribute('href', 'https://example.com/donate/joe');
+  await expect(urlLinks.nth(1)).toHaveText('https://example.com/donate/mogrem');
+  await expect(urlLinks.nth(1)).toHaveAttribute('href', 'https://example.com/donate/mogrem');
 });
 
 // ---------------------------------------------------------------------------
@@ -3281,6 +3309,9 @@ test('channels with support show a support button and their own sheet for guests
   await expect(page.locator('#support-donate-link')).toHaveAttribute('href', 'https://example.com/donate/ci9');
   await expect(page.locator('#support-donate-link')).toHaveAttribute('target', '_blank');
   await expect(page.locator('#support-donate-link')).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(page.locator('#support-donate-url')).toBeVisible();
+  await expect(page.locator('#support-donate-url')).toHaveText('https://example.com/donate/ci9');
+  await expect(page.locator('#support-donate-url')).toHaveAttribute('href', 'https://example.com/donate/ci9');
   const wallets = page.locator('#support-wallets .support-wallet');
   await expect(wallets).toHaveCount(2);
   await expect(wallets.nth(0).locator('.support-wallet-label')).toHaveText('فودافون كاش');

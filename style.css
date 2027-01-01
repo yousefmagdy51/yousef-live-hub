@@ -3265,10 +3265,47 @@ body.has-support-modal { overflow: hidden; }
 }
 .support-donate-links {
   display: grid;
-  gap: 0.55rem;
+  gap: 0.7rem;
   margin-bottom: 0.85rem;
 }
+.support-donate-item {
+  display: grid;
+  gap: 0.4rem;
+}
 .support-donate-btn { width: 100%; }
+.support-donate-url-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-soft);
+}
+.support-donate-url {
+  flex: 1;
+  min-width: 0;
+  color: var(--brand);
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.support-donate-url:hover { color: var(--brand-2); }
+.support-donate-url:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.support-donate-url-row .btn {
+  flex: none;
+  white-space: nowrap;
+}
 .support-subtitle {
   margin: 0 0 0.55rem;
   font-size: 0.86rem;

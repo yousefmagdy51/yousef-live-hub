@@ -2999,7 +2999,7 @@ function registerServiceWorker() {
   else window.addEventListener('load', start, { once: true });
 }
 
-const APP_VERSION = '2.8.5';
+const APP_VERSION = '2.8.6';
 const APP_RELEASE_URL = 'https://github.com/yousefmagdy51/yousef-live-hub/releases/latest';
 
 function isNativeDesktop() {
@@ -4415,24 +4415,47 @@ function renderSupportModal(data) {
     els.supportNote.hidden = !data.note;
   }
   if (els.supportDonateLinks) {
-    const links = Array.isArray(data.donateLinks)
-      ? data.donateLinks
-      : data.donationUrl
-        ? [{ label: data.donationLabel, url: data.donationUrl }]
-        : [];
+    const links = (
+      Array.isArray(data.donateLinks)
+        ? data.donateLinks
+        : data.donationUrl
+          ? [{ label: data.donationLabel, url: data.donationUrl }]
+          : []
+    ).filter((link) => link && link.url);
     els.supportDonateLinks.replaceChildren(
-      ...links
-        .filter((link) => link && link.url)
-        .map((link, index) => {
-          const anchor = document.createElement('a');
-          anchor.className = 'btn btn-primary btn-block support-donate-btn';
-          if (index === 0) anchor.id = 'support-donate-link';
-          anchor.href = link.url;
-          anchor.target = '_blank';
-          anchor.rel = 'noopener noreferrer';
-          anchor.textContent = link.label;
-          return anchor;
-        }),
+      ...links.map((link, index) => {
+        const item = document.createElement('div');
+        item.className = 'support-donate-item';
+        const anchor = document.createElement('a');
+        anchor.className = 'btn btn-primary btn-block support-donate-btn';
+        if (index === 0) anchor.id = 'support-donate-link';
+        anchor.href = link.url;
+        anchor.target = '_blank';
+        anchor.rel = 'noopener noreferrer';
+        anchor.textContent = link.label;
+        // Also show the donation link itself (clickable + copyable) so it is
+        // visible in the sheet and not only behind the donate button.
+        const urlRow = document.createElement('div');
+        urlRow.className = 'support-donate-url-row';
+        const urlLink = document.createElement('a');
+        urlLink.className = 'support-donate-url';
+        if (index === 0) urlLink.id = 'support-donate-url';
+        urlLink.href = link.url;
+        urlLink.target = '_blank';
+        urlLink.rel = 'noopener noreferrer';
+        urlLink.dir = 'ltr';
+        urlLink.title = link.url;
+        urlLink.textContent = link.url;
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'btn btn-secondary btn-sm support-donate-copy';
+        copyBtn.dataset.donateUrl = link.url;
+        copyBtn.setAttribute('aria-label', 'نسخ رابط الدعم');
+        copyBtn.textContent = 'نسخ الرابط';
+        urlRow.append(urlLink, copyBtn);
+        item.append(anchor, urlRow);
+        return item;
+      }),
     );
     els.supportDonateLinks.hidden = els.supportDonateLinks.childElementCount === 0;
   }
@@ -4556,6 +4579,26 @@ function handleSupportWalletsClick(event) {
   if (wallet) void copySupportWallet(wallet);
 }
 
+async function copySupportDonateUrl(url) {
+  try {
+    await copyTextToClipboard(url);
+    if (els.supportMessage) {
+      showFormMessage(els.supportMessage, 'تم نسخ رابط الدعم', 'success');
+    }
+    showToast('تم نسخ الرابط', 'success');
+  } catch {
+    if (els.supportMessage) {
+      showFormMessage(els.supportMessage, 'مش قادر أنسخ الرابط، انسخه يدويًا', 'error');
+    }
+  }
+}
+
+function handleSupportDonateLinksClick(event) {
+  const button = event.target.closest('button[data-donate-url]');
+  if (!button) return;
+  void copySupportDonateUrl(button.dataset.donateUrl);
+}
+
 async function handleShareNative() {
   if (typeof navigator.share !== 'function') return;
   try {
@@ -4642,6 +4685,9 @@ function bindEvents() {
 
   if (els.supportCloseBtn) els.supportCloseBtn.addEventListener('click', closeSupportModal);
   if (els.supportWallets) els.supportWallets.addEventListener('click', handleSupportWalletsClick);
+  if (els.supportDonateLinks) {
+    els.supportDonateLinks.addEventListener('click', handleSupportDonateLinksClick);
+  }
   if (els.supportModal) {
     els.supportModal.addEventListener('click', (event) => {
       if (event.target.closest('[data-support-close]')) closeSupportModal();
