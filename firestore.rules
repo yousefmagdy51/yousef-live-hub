@@ -54,14 +54,15 @@ service cloud.firestore {
       allow delete: if hasPermission('channels');
     }
 
-    // App-wide support settings (donation link + cash numbers/owner names),
-    // edited from the admin dashboard and publicly readable so guests see the
-    // support buttons. Admins with the channels permission manage it; both the
-    // donation link and the cash list may be empty (which hides the support UI).
+    // App-wide support settings (two slots: donation link + cash numbers/owner
+    // names), edited from the admin dashboard and publicly readable so guests
+    // see the support buttons. `support` is the primary card and `support-2`
+    // is the optional extra card (starts empty). Admins with the channels
+    // permission manage both; empty fields are allowed and hide the UI.
     match /appSettings/{docId} {
-      allow read: if docId == 'support';
+      allow read: if docId in ['support', 'support-2'];
       allow create, update: if hasPermission('channels')
-        && docId == 'support'
+        && docId in ['support', 'support-2']
         && request.resource.data.keys().hasOnly(['donationUrl', 'wallets', 'updatedAt', 'updatedBy'])
         && request.resource.data.donationUrl is string
         && request.resource.data.donationUrl.size() <= 500

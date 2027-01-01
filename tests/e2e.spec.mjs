@@ -1874,6 +1874,7 @@ test('restricted chat moderator can ban, unban and delete messages but not manag
   await expect(page.locator('#admin-channel-form-panel')).toBeHidden();
   await expect(page.locator('#admin-channels-panel')).toBeHidden();
   await expect(page.locator('#admin-support-panel')).toBeHidden();
+  await expect(page.locator('#admin-support-panel-2')).toBeHidden();
   await expect(page.locator('#admin-admins-panel')).toBeHidden();
   await expect(page.locator('#admin-none-notice')).toBeHidden();
 
@@ -1904,6 +1905,13 @@ test('restricted chat moderator can ban, unban and delete messages but not manag
       saveAppSupport: await attempt(() =>
         b.saveAppSupport({ donationUrl: '', wallets: [{ label: 'اسم', value: '010' }] }, 'mod-1')
       ),
+      saveAppSupport2: await attempt(() =>
+        b.saveAppSupport(
+          { donationUrl: '', wallets: [{ label: 'اسم', value: '010' }] },
+          'mod-1',
+          'secondary'
+        )
+      ),
       saveAdmin: await attempt(() =>
         b.saveAdmin('user-1', { permissions: ['stats'], isEdit: false })
       ),
@@ -1921,6 +1929,7 @@ test('restricted chat moderator can ban, unban and delete messages but not manag
     getStats: 'permission-denied',
     setChatMode: 'permission-denied',
     saveAppSupport: 'permission-denied',
+    saveAppSupport2: 'permission-denied',
     saveAdmin: 'permission-denied',
     deleteAdmin: 'permission-denied',
     listAdmins: 'permission-denied',
@@ -2080,6 +2089,7 @@ test('restricted admin with channels, stats and chatMode permissions gets only t
   await expect(page.locator('#admin-channel-form-panel')).toBeVisible();
   await expect(page.locator('#admin-channels-panel')).toBeVisible();
   await expect(page.locator('#admin-support-panel')).toBeVisible();
+  await expect(page.locator('#admin-support-panel-2')).toBeVisible();
   await expect(page.locator('#admin-bans-panel')).toBeHidden();
   await expect(page.locator('#admin-admins-panel')).toBeHidden();
   await expect(page.locator('#admin-none-notice')).toBeHidden();
@@ -2110,12 +2120,20 @@ test('restricted admin with channels, stats and chatMode permissions gets only t
       saveAppSupport: await attempt(() =>
         b.saveAppSupport({ donationUrl: '', wallets: [{ label: 'اسم', value: '010' }] }, 'content-1')
       ),
+      saveAppSupport2: await attempt(() =>
+        b.saveAppSupport(
+          { donationUrl: '', wallets: [{ label: 'اسم', value: '010' }] },
+          'content-1',
+          'secondary'
+        )
+      ),
       saveAdmin: await attempt(() => b.saveAdmin('user-1', { permissions: ['stats'], isEdit: false })),
     };
   });
   expect(codes).toEqual({
     setChatMode: 'allowed',
     saveAppSupport: 'allowed',
+    saveAppSupport2: 'allowed',
     banUser: 'permission-denied',
     unbanUser: 'permission-denied',
     deleteChatMessage: 'permission-denied',
@@ -2556,9 +2574,11 @@ test('support UI stays hidden when no donation link or wallets are configured', 
   await expect(page.locator('#landing-support-btn')).toBeHidden();
   await expect(page.locator('#footer-support-link')).toBeHidden();
   await expect(page.locator('#support-card')).toBeHidden();
+  await expect(page.locator('#support-card-2')).toBeHidden();
 
   await loginAs(page, USER);
   await expect(page.locator('#support-card')).toBeHidden();
+  await expect(page.locator('#support-card-2')).toBeHidden();
 });
 
 test('support sheet shows the donation link and copyable cash wallets', async ({ page }) => {
@@ -2809,6 +2829,184 @@ test('admin edits app support settings: donation link, cash number and owner nam
   await expect(page.locator('#landing-support-btn')).toBeHidden();
   await expect(page.locator('#footer-support-link')).toBeHidden();
   await expect(page.locator('#support-card')).toBeHidden();
+});
+
+test('second app support slot starts empty and is ready for a cash number or donation link', async ({ page }) => {
+  const STATIC_SUPPORT = {
+    title: 'ادعم يوسف لايف هب',
+    message: 'لو التطبيق عجبك ساعدنا نكمّل.',
+    note: 'أي دعم بيفرق.',
+    donationLabel: 'تبرع للتطبيق',
+    donationUrl: '',
+    wallets: [{ id: 'cash-wallet', label: 'يوسف مجدي', value: '01224400611' }],
+  };
+  await setupApp(page, {
+    seed: { users: [ADMIN, USER], channels: [YT_CHANNEL] },
+    supportConfig: STATIC_SUPPORT,
+  });
+  await page.goto('/');
+
+  // Guests get the primary support from support-config.js; no second card.
+  await expect(page.locator('#landing-support-btn')).toBeVisible();
+
+  await loginAs(page, ADMIN);
+  await page.locator('#admin-open-btn').click();
+  await expect(page.locator('#admin-support-panel-2')).toBeVisible();
+
+  // The extra panel is ready with a blank URL and one blank cash row.
+  await expect(page.locator('#app-support-url-2')).toHaveValue('');
+  const rows2 = page.locator('#app-support-wallets-2 .wallet-edit-row');
+  await expect(rows2).toHaveCount(1);
+  await expect(rows2.nth(0).locator('.wallet-edit-label')).toHaveValue('');
+  await expect(rows2.nth(0).locator('.wallet-edit-value')).toHaveValue('');
+  await expect(rows2.nth(0).locator('.wallet-edit-label')).toHaveAttribute(
+    'placeholder',
+    'اسم صاحب الرقم'
+  );
+  await expect(rows2.nth(0).locator('.wallet-edit-value')).toHaveAttribute(
+    'placeholder',
+    'رقم الكاش'
+  );
+
+  // An invalid link in the second slot is rejected and keeps the doc empty.
+  await page.locator('#app-support-url-2').fill('http://bad.example/extra');
+  await page.locator('#admin-support-submit-2').click();
+  await expect(page.locator('#err-app-support-url-2')).toHaveText(
+    'رابط الدعم لازم يبدأ بـ https:// ويكون صحيح'
+  );
+  let db = await readDb(page);
+  expect(db.appSupport2).toBeNull();
+
+  // Save cash owner name + number in the second slot without touching the first.
+  await page.locator('#app-support-url-2').fill('');
+  await rows2.nth(0).locator('.wallet-edit-label').fill('محمد علي');
+  await rows2.nth(0).locator('.wallet-edit-value').fill('01011112222');
+  await page.locator('#admin-support-submit-2').click();
+  await expect(page.locator('#toast')).toHaveText('تم حفظ إعدادات الدعم');
+  await expect(page.locator('#admin-support-message-2')).toHaveText('تم حفظ إعدادات الدعم');
+  db = await readDb(page);
+  expect(db.appSupport).toBeNull();
+  expect(db.appSupport2).toMatchObject({
+    donationUrl: '',
+    wallets: [{ label: 'محمد علي', value: '01011112222' }],
+    updatedBy: ADMIN.uid,
+  });
+
+  // Signed-in home shows the second support card directly beneath the first.
+  await page.locator('#admin-back-btn').click();
+  await expect(page.locator('#support-card')).toBeVisible();
+  await expect(page.locator('#support-card-2')).toBeVisible();
+  await expect(page.locator('#support-card + #support-card-2')).toHaveCount(1);
+  await page.locator('#support-open-btn-2').click();
+  await expect(page.locator('#support-modal')).toBeVisible();
+  await expect(page.locator('#support-donate-link')).toBeHidden();
+  let wallets = page.locator('#support-wallets .support-wallet');
+  await expect(wallets).toHaveCount(1);
+  await expect(wallets.nth(0).locator('.support-wallet-label')).toHaveText('محمد علي');
+  await expect(wallets.nth(0).locator('.support-wallet-value')).toHaveText('01011112222');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#support-modal')).toBeHidden();
+
+  // Guests still get the primary support from support-config.js.
+  await logout(page);
+  await page.locator('#landing-support-btn').click();
+  wallets = page.locator('#support-wallets .support-wallet');
+  await expect(wallets).toHaveCount(1);
+  await expect(wallets.nth(0).locator('.support-wallet-label')).toHaveText('يوسف مجدي');
+  await expect(wallets.nth(0).locator('.support-wallet-value')).toHaveText('01224400611');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#support-modal')).toBeHidden();
+
+  // Add a donation link to the second slot; it shows in the second card's sheet.
+  await loginAs(page, ADMIN);
+  await page.locator('#admin-open-btn').click();
+  await expect(rows2).toHaveCount(1);
+  await page.locator('#app-support-url-2').fill('https://example.com/donate/extra');
+  await page.locator('#admin-support-submit-2').click();
+  await expect(page.locator('#toast')).toHaveText('تم حفظ إعدادات الدعم');
+  db = await readDb(page);
+  expect(db.appSupport2.donationUrl).toBe('https://example.com/donate/extra');
+  expect(db.appSupport).toBeNull();
+  await page.locator('#admin-back-btn').click();
+  await logout(page);
+
+  // A regular user sees both home cards and each opens its own data.
+  await loginAs(page, USER);
+  await expect(page.locator('#support-card')).toBeVisible();
+  await expect(page.locator('#support-card-2')).toBeVisible();
+  await page.locator('#support-open-btn-2').click();
+  await expect(page.locator('#support-donate-link')).toBeVisible();
+  await expect(page.locator('#support-donate-link')).toHaveText('تبرع للتطبيق');
+  await expect(page.locator('#support-donate-link')).toHaveAttribute(
+    'href',
+    'https://example.com/donate/extra'
+  );
+  wallets = page.locator('#support-wallets .support-wallet');
+  await expect(wallets).toHaveCount(1);
+  await expect(wallets.nth(0).locator('.support-wallet-label')).toHaveText('محمد علي');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#support-modal')).toBeHidden();
+  await logout(page);
+
+  // Clearing the second slot hides only the second card; the first stays.
+  await loginAs(page, ADMIN);
+  await page.locator('#admin-open-btn').click();
+  await page.locator('#app-support-url-2').fill('');
+  await rows2.nth(0).locator('.wallet-edit-remove').click();
+  await expect(rows2).toHaveCount(0);
+  await page.locator('#admin-support-submit-2').click();
+  await expect(page.locator('#toast')).toHaveText('تم حفظ إعدادات الدعم');
+  db = await readDb(page);
+  expect(db.appSupport2).toMatchObject({ donationUrl: '', wallets: [] });
+  await page.locator('#admin-back-btn').click();
+  await expect(page.locator('#support-card')).toBeVisible();
+  await expect(page.locator('#support-card-2')).toBeHidden();
+});
+
+test('empty primary app support falls back to the second slot for landing and footer buttons', async ({ page }) => {
+  const STATIC_SUPPORT = {
+    title: 'ادعم يوسف لايف هب',
+    message: 'لو التطبيق عجبك ساعدنا نكمّل.',
+    donationLabel: 'تبرع للتطبيق',
+    donationUrl: '',
+    wallets: [{ id: 'cash-wallet', label: 'يوسف مجدي', value: '01224400611' }],
+  };
+  await setupApp(page, {
+    seed: {
+      users: [USER],
+      channels: [YT_CHANNEL],
+      appSupport: { donationUrl: '', wallets: [] },
+      appSupport2: {
+        donationUrl: 'https://example.com/donate/second',
+        wallets: [{ label: 'محمد علي', value: '01011112222' }],
+      },
+    },
+    supportConfig: STATIC_SUPPORT,
+  });
+  await page.goto('/');
+
+  // Primary is explicitly empty, so the landing/footer buttons use the second slot.
+  await expect(page.locator('#landing-support-btn')).toBeVisible();
+  await expect(page.locator('#footer-support-link')).toBeVisible();
+  await page.locator('#landing-support-btn').click();
+  await expect(page.locator('#support-modal')).toBeVisible();
+  await expect(page.locator('#support-donate-link')).toHaveAttribute(
+    'href',
+    'https://example.com/donate/second'
+  );
+  const wallets = page.locator('#support-wallets .support-wallet');
+  await expect(wallets).toHaveCount(1);
+  await expect(wallets.nth(0).locator('.support-wallet-label')).toHaveText('محمد علي');
+  await expect(wallets.nth(0).locator('.support-wallet-value')).toHaveText('01011112222');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#support-modal')).toBeHidden();
+
+  await loginAs(page, USER);
+  await expect(page.locator('#support-card')).toBeHidden();
+  await expect(page.locator('#support-card-2')).toBeVisible();
+  await page.locator('#support-open-btn-2').click();
+  await expect(page.locator('#support-donate-link')).toBeVisible();
+  await expect(page.locator('#support-wallets .support-wallet')).toHaveCount(1);
 });
 
 // ---------------------------------------------------------------------------

@@ -15,7 +15,9 @@
 // - wallets: cash / mobile wallet entries. Each item needs a label (the
 //   number owner's name, shown to users) and a value (the number/address).
 //   The admin dashboard's "دعم التطبيق" form edits these at runtime and saves
-//   them to Firestore `appSettings/support`, overriding this file. Examples:
+//   them to Firestore `appSettings/support`, overriding this file. The extra
+//   (second) support card is edited separately and saved to `appSettings/support-2`;
+//   it starts empty, so this file only drives the primary card. Examples:
 //     { id: 'vodafone-cash', label: 'يوسف مجدي', value: '010xxxxxxxxx' }
 //     { id: 'orange-cash', label: 'محمد أحمد', value: '012xxxxxxxxx' }
 //

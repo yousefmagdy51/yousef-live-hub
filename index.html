@@ -282,6 +282,21 @@
         </div>
       </section>
 
+      <section id="support-card-2" class="home-section support-card" aria-labelledby="support-card-title-2" hidden>
+        <div class="support-card-body">
+          <span class="support-card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M12 20.3 4.6 13a4.7 4.7 0 0 1 0-6.7 4.7 4.7 0 0 1 6.7 0l.7.7.7-.7a4.7 4.7 0 0 1 6.7 0 4.7 4.7 0 0 1 0 6.7L12 20.3Z"/></svg>
+          </span>
+          <div class="support-card-text">
+            <h2 id="support-card-title-2" class="section-title">ادعم يوسف لايف هب</h2>
+            <p id="support-card-text-2">لو التطبيق عجبك وحابب تساهم في استمراره وتطويره، تقدر تدعمنا من خلال رابط الدعم أو المحافظ الإلكترونية.</p>
+          </div>
+        </div>
+        <div class="support-card-actions">
+          <button id="support-open-btn-2" class="btn btn-primary" type="button">طرق الدعم</button>
+        </div>
+      </section>
+
       <section class="home-section channels-section" aria-labelledby="channels-heading">
         <div class="section-head">
           <h2 id="channels-heading" class="section-title">كل القنوات</h2>
@@ -626,6 +641,32 @@
           <p id="admin-support-message" class="form-message" role="status" aria-live="polite" hidden></p>
           <div class="form-actions">
             <button id="admin-support-submit" class="btn btn-primary" type="submit">حفظ إعدادات الدعم</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="admin-support-panel-2" class="panel admin-span-all" aria-labelledby="admin-support-title-2" hidden>
+        <h2 id="admin-support-title-2" class="panel-title">دعم التطبيق — الخانة الثانية</h2>
+        <p class="muted admin-panel-hint">خانة إضافية فاضية وجاهزة لأي رقم كاش أو رابط دونيشن تحطه فيها. لو سيبتها فاضية مش هتظهر تحت بطاقة الدعم الأولى في الرئيسية.</p>
+        <form id="admin-support-form-2" novalidate>
+          <div class="form-grid">
+            <div class="field field-wide">
+              <label for="app-support-url-2">رابط دعم التطبيق <span class="optional">(اختياري — رابط دونيشن https)</span></label>
+              <input id="app-support-url-2" name="donationUrl" type="url" inputmode="url" dir="ltr" autocomplete="off" placeholder="https://..." aria-describedby="err-app-support-url-2">
+              <p class="field-error" id="err-app-support-url-2" data-error-for="donationUrl" hidden></p>
+            </div>
+            <div class="field field-wide">
+              <div class="field-label-row">
+                <span class="field-label">الدعم كاش <span class="optional">(اختياري — رقم الكاش واسم صاحب الرقم)</span></span>
+                <button id="app-support-add-wallet-2" class="btn btn-ghost btn-sm" type="button">+ إضافة رقم</button>
+              </div>
+              <div id="app-support-wallets-2" class="channel-support-wallets"></div>
+              <p class="field-error" id="err-app-support-wallets-2" data-error-for="wallets" hidden></p>
+            </div>
+          </div>
+          <p id="admin-support-message-2" class="form-message" role="status" aria-live="polite" hidden></p>
+          <div class="form-actions">
+            <button id="admin-support-submit-2" class="btn btn-primary" type="submit">حفظ إعدادات الدعم</button>
           </div>
         </form>
       </section>

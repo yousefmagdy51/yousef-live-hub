@@ -179,6 +179,13 @@ const els = {
   appSupportAddWallet: $('app-support-add-wallet'),
   adminSupportSubmit: $('admin-support-submit'),
   adminSupportMessage: $('admin-support-message'),
+  adminSupportPanel2: $('admin-support-panel-2'),
+  adminSupportForm2: $('admin-support-form-2'),
+  appSupportUrl2: $('app-support-url-2'),
+  appSupportWallets2: $('app-support-wallets-2'),
+  appSupportAddWallet2: $('app-support-add-wallet-2'),
+  adminSupportSubmit2: $('admin-support-submit-2'),
+  adminSupportMessage2: $('admin-support-message-2'),
 
   // Admin stats
   adminStatsPanel: $('admin-stats-panel'),
@@ -236,6 +243,10 @@ const els = {
   supportCardTitle: $('support-card-title'),
   supportCardText: $('support-card-text'),
   supportOpenBtn: $('support-open-btn'),
+  supportCard2: $('support-card-2'),
+  supportCardTitle2: $('support-card-title-2'),
+  supportCardText2: $('support-card-text-2'),
+  supportOpenBtn2: $('support-open-btn-2'),
   footerSupportLink: $('footer-support-link'),
   supportModal: $('support-modal'),
   supportCloseBtn: $('support-close-btn'),
@@ -402,17 +413,29 @@ let deferredInstallPrompt = null;
 let installLastFocus = null;
 let installCompleted = false;
 
-// Support / donation state: app-wide data from support-config.js, overridden
-// by Firestore `appSettings/support` when the admin saved settings, plus the
-// channel currently shown in the shared support sheet (app or one channel).
+// Support / donation state: two app-wide slots (primary from support-config.js
+// overridden by Firestore `appSettings/support`, and an optional extra slot
+// stored in `appSettings/support-2` that starts empty) plus the channel
+// currently shown in the shared support sheet (app or one channel).
+const APP_SUPPORT_SLOTS = Object.freeze(['primary', 'secondary']);
 const staticSupportData = normalizeSupportConfig(supportConfig);
-let supportData = staticSupportData;
-let activeSupportData = supportData;
+const staticSecondarySupportData = normalizeSupportConfig({
+  ...supportConfig,
+  donationUrl: '',
+  wallets: [],
+});
+let appSupportDocs = { primary: null, secondary: null };
+const supportSlots = {
+  primary: staticSupportData,
+  secondary: staticSecondarySupportData,
+};
+let activeSupportData = supportSlots.primary;
 let activeSupportSource = 'app';
+let activeSupportSlot = 'primary';
 let supportLastFocus = null;
 let appSupportUnsub = null;
-let adminSupportDirty = false;
-let adminSupportBusy = false;
+const adminSupportDirty = { primary: false, secondary: false };
+const adminSupportBusy = { primary: false, secondary: false };
 
 function hasAdminPermission(permission) {
   if (!state.isAdmin) return false;
@@ -987,29 +1010,50 @@ async function createFirebaseBackend() {
     },
 
     subscribeAppSupport(callback) {
-      const ref = storeSdk.doc(db, 'appSettings', 'support');
-      return storeSdk.onSnapshot(
-        ref,
-        (snap) => {
-          if (!snap.exists()) {
-            callback(null, null);
-            return;
-          }
+      let active = true;
+      const current = { primary: null, secondary: null };
+      const handleSnapshot = (slot) => (snap) => {
+        if (!active) return;
+        if (!snap.exists()) {
+          current[slot] = null;
+        } else {
           const d = snap.data() || {};
-          callback(
-            {
-              donationUrl: typeof d.donationUrl === 'string' ? d.donationUrl : '',
-              wallets: Array.isArray(d.wallets) ? d.wallets : [],
-            },
-            null,
-          );
-        },
-        (error) => callback(null, error),
+          current[slot] = {
+            donationUrl: typeof d.donationUrl === 'string' ? d.donationUrl : '',
+            wallets: Array.isArray(d.wallets) ? d.wallets : [],
+          };
+        }
+        callback(
+          {
+            primary: current.primary ? { ...current.primary } : null,
+            secondary: current.secondary ? { ...current.secondary } : null,
+          },
+          null,
+        );
+      };
+      const onError = (error) => {
+        if (active) callback(null, error);
+      };
+      const unsubPrimary = storeSdk.onSnapshot(
+        storeSdk.doc(db, 'appSettings', 'support'),
+        handleSnapshot('primary'),
+        onError,
       );
+      const unsubSecondary = storeSdk.onSnapshot(
+        storeSdk.doc(db, 'appSettings', 'support-2'),
+        handleSnapshot('secondary'),
+        onError,
+      );
+      return () => {
+        active = false;
+        unsubPrimary();
+        unsubSecondary();
+      };
     },
 
-    async saveAppSupport({ donationUrl, wallets }, adminUid) {
-      const ref = storeSdk.doc(db, 'appSettings', 'support');
+    async saveAppSupport({ donationUrl, wallets }, adminUid, slot = 'primary') {
+      const docId = slot === 'secondary' ? 'support-2' : 'support';
+      const ref = storeSdk.doc(db, 'appSettings', docId);
       await storeSdk.setDoc(ref, {
         donationUrl: typeof donationUrl === 'string' ? donationUrl : '',
         wallets: (Array.isArray(wallets) ? wallets : []).map((wallet) => ({
@@ -1280,7 +1324,7 @@ async function route(epoch) {
     showScreen('admin');
     renderAdminPanels();
     renderAdminChannels();
-    resetAdminSupportForm();
+    resetAllAdminSupportForms();
     if (hasAdminPermission('stats')) loadAdminStats();
     if (hasAdminPermission('chatBan')) startAdminBansSubscription();
     else stopAdminBansSubscription();
@@ -2181,12 +2225,16 @@ function showChannelFormErrors(errors) {
 }
 
 // Admin forms: optional support cash entries (dynamic rows). The channel form
-// asks for the wallet name/type + number; the app support form asks for the
+// asks for the wallet name/type + number; the app support forms ask for the
 // number owner's name + the cash number (the owner name is stored as `label`).
 function walletElements(variant = 'channel') {
-  return variant === 'app'
-    ? { container: els.appSupportWallets, addButton: els.appSupportAddWallet }
-    : { container: els.channelSupportWallets, addButton: els.channelSupportAddWallet };
+  if (variant === 'app') {
+    return { container: els.appSupportWallets, addButton: els.appSupportAddWallet };
+  }
+  if (variant === 'app2') {
+    return { container: els.appSupportWallets2, addButton: els.appSupportAddWallet2 };
+  }
+  return { container: els.channelSupportWallets, addButton: els.channelSupportAddWallet };
 }
 
 function updateWalletAddButton(variant = 'channel') {
@@ -2196,7 +2244,7 @@ function updateWalletAddButton(variant = 'channel') {
 }
 
 function createWalletRow(wallet = {}, variant = 'channel') {
-  const isApp = variant === 'app';
+  const isApp = variant === 'app' || variant === 'app2';
   const row = document.createElement('div');
   row.className = 'wallet-edit-row';
 
@@ -2228,7 +2276,7 @@ function createWalletRow(wallet = {}, variant = 'channel') {
   remove.addEventListener('click', () => {
     row.remove();
     updateWalletAddButton(variant);
-    if (isApp) adminSupportDirty = true;
+    if (isApp) adminSupportDirty[variant === 'app2' ? 'secondary' : 'primary'] = true;
   });
 
   row.append(label, value, remove);
@@ -2272,70 +2320,111 @@ function readChannelWalletRows() {
   return readWalletRows('channel');
 }
 
-function resetAppSupportWalletRows(wallets = []) {
-  resetWalletRows('app', wallets);
+function normalizeAppSupportSlot(slot) {
+  return slot === 'secondary' ? 'secondary' : 'primary';
 }
 
-function readAppSupportWalletRows() {
-  return readWalletRows('app');
+function appSupportVariant(slot) {
+  return normalizeAppSupportSlot(slot) === 'secondary' ? 'app2' : 'app';
 }
 
-// Admin "app support" form: donation link + cash number/owner name entries.
-function hideAdminSupportMessage() {
-  if (els.adminSupportMessage) hideFormMessage(els.adminSupportMessage);
+function appSupportSlotUi(slot = 'primary') {
+  const key = normalizeAppSupportSlot(slot);
+  if (key === 'secondary') {
+    return {
+      slot: key,
+      variant: 'app2',
+      panel: els.adminSupportPanel2,
+      form: els.adminSupportForm2,
+      url: els.appSupportUrl2,
+      wallets: els.appSupportWallets2,
+      addButton: els.appSupportAddWallet2,
+      submit: els.adminSupportSubmit2,
+      message: els.adminSupportMessage2,
+    };
+  }
+  return {
+    slot: key,
+    variant: 'app',
+    panel: els.adminSupportPanel,
+    form: els.adminSupportForm,
+    url: els.appSupportUrl,
+    wallets: els.appSupportWallets,
+    addButton: els.appSupportAddWallet,
+    submit: els.adminSupportSubmit,
+    message: els.adminSupportMessage,
+  };
 }
 
-function clearAdminSupportErrors() {
-  if (!els.adminSupportForm) return;
-  for (const errEl of els.adminSupportForm.querySelectorAll('[data-error-for]')) {
+function resetAppSupportWalletRows(slot = 'primary', wallets = []) {
+  resetWalletRows(appSupportVariant(slot), wallets);
+}
+
+function readAppSupportWalletRows(slot = 'primary') {
+  return readWalletRows(appSupportVariant(slot));
+}
+
+// Admin "app support" forms (primary + secondary/extra slot): donation link +
+// cash number/owner name entries.
+function hideAdminSupportMessage(slot = 'primary') {
+  const { message } = appSupportSlotUi(slot);
+  if (message) hideFormMessage(message);
+}
+
+function clearAdminSupportErrors(slot = 'primary') {
+  const { form } = appSupportSlotUi(slot);
+  if (!form) return;
+  for (const errEl of form.querySelectorAll('[data-error-for]')) {
     errEl.textContent = '';
     errEl.hidden = true;
   }
-  for (const field of els.adminSupportForm.querySelectorAll('[aria-invalid="true"]')) {
+  for (const field of form.querySelectorAll('[aria-invalid="true"]')) {
     field.removeAttribute('aria-invalid');
   }
 }
 
-function clearAdminSupportFieldError(fieldName) {
-  if (!els.adminSupportForm) return;
-  const errEl = els.adminSupportForm.querySelector(
-    `[data-error-for="${CSS.escape(fieldName)}"]`
-  );
+function clearAdminSupportFieldError(slot = 'primary', fieldName) {
+  const { form, wallets } = appSupportSlotUi(slot);
+  if (!form) return;
+  const errEl = form.querySelector(`[data-error-for="${CSS.escape(fieldName)}"]`);
   if (errEl) {
     errEl.textContent = '';
     errEl.hidden = true;
   }
-  if (fieldName === 'wallets' && els.appSupportWallets) {
-    for (const input of els.appSupportWallets.querySelectorAll('[aria-invalid="true"]')) {
-      input.removeAttribute('aria-invalid');
+  if (fieldName === 'wallets') {
+    if (wallets) {
+      for (const input of wallets.querySelectorAll('[aria-invalid="true"]')) {
+        input.removeAttribute('aria-invalid');
+      }
     }
     return;
   }
-  const field = els.adminSupportForm.elements.namedItem(fieldName);
+  const field = form.elements.namedItem(fieldName);
   if (field && typeof field.removeAttribute === 'function') {
     field.removeAttribute('aria-invalid');
   }
 }
 
-function showAdminSupportErrors(errors) {
-  clearAdminSupportErrors();
-  if (!els.adminSupportForm) return;
+function showAdminSupportErrors(slot = 'primary', errors = {}) {
+  clearAdminSupportErrors(slot);
+  const { form, wallets } = appSupportSlotUi(slot);
+  if (!form) return;
   let firstInvalid = null;
   for (const [fieldName, message] of Object.entries(errors)) {
-    const errEl = els.adminSupportForm.querySelector(
-      `[data-error-for="${CSS.escape(fieldName)}"]`
-    );
+    const errEl = form.querySelector(`[data-error-for="${CSS.escape(fieldName)}"]`);
     if (errEl) {
       errEl.textContent = message;
       errEl.hidden = false;
     }
-    if (fieldName === 'wallets' && els.appSupportWallets) {
-      const inputs = els.appSupportWallets.querySelectorAll('input');
-      for (const input of inputs) input.setAttribute('aria-invalid', 'true');
-      if (!firstInvalid && inputs[0]) firstInvalid = inputs[0];
+    if (fieldName === 'wallets') {
+      if (wallets) {
+        const inputs = wallets.querySelectorAll('input');
+        for (const input of inputs) input.setAttribute('aria-invalid', 'true');
+        if (!firstInvalid && inputs[0]) firstInvalid = inputs[0];
+      }
       continue;
     }
-    const field = els.adminSupportForm.elements.namedItem(fieldName);
+    const field = form.elements.namedItem(fieldName);
     if (field && typeof field.setAttribute === 'function') {
       field.setAttribute('aria-invalid', 'true');
       if (!firstInvalid) firstInvalid = field;
@@ -2344,44 +2433,82 @@ function showAdminSupportErrors(errors) {
   if (firstInvalid) firstInvalid.focus();
 }
 
-function resetAdminSupportForm() {
-  if (!els.adminSupportForm) return;
-  els.adminSupportForm.reset();
-  clearAdminSupportErrors();
-  hideAdminSupportMessage();
-  if (els.appSupportUrl) els.appSupportUrl.value = supportData.donationUrl || '';
-  resetAppSupportWalletRows(supportData.wallets);
-  adminSupportDirty = false;
+function resetAdminSupportForm(slot = 'primary') {
+  const key = normalizeAppSupportSlot(slot);
+  const { form, url } = appSupportSlotUi(key);
+  if (!form) return;
+  form.reset();
+  clearAdminSupportErrors(key);
+  hideAdminSupportMessage(key);
+  if (url) url.value = supportSlots[key].donationUrl || '';
+  resetAppSupportWalletRows(key, supportSlots[key].wallets);
+  adminSupportDirty[key] = false;
 }
 
-async function handleAdminSupportSubmit(event) {
+function resetAllAdminSupportForms() {
+  for (const slot of APP_SUPPORT_SLOTS) resetAdminSupportForm(slot);
+}
+
+async function handleAdminSupportSubmit(slot, event) {
   event.preventDefault();
-  if (adminSupportBusy || !state.user || !hasAdminPermission('channels')) return;
+  const key = normalizeAppSupportSlot(slot);
+  const ui = appSupportSlotUi(key);
+  if (adminSupportBusy[key] || !state.user || !hasAdminPermission('channels')) return;
   const result = validateAppSupport({
-    donationUrl: els.appSupportUrl ? els.appSupportUrl.value : '',
-    wallets: readAppSupportWalletRows(),
+    donationUrl: ui.url ? ui.url.value : '',
+    wallets: readAppSupportWalletRows(key),
   });
   if (!result.valid) {
-    showAdminSupportErrors(result.errors);
+    showAdminSupportErrors(key, result.errors);
     showToast('راجع الحقول المطلوبة', 'error');
     return;
   }
 
-  adminSupportBusy = true;
-  setBusy(els.adminSupportSubmit, true);
-  hideAdminSupportMessage();
+  adminSupportBusy[key] = true;
+  setBusy(ui.submit, true);
+  hideAdminSupportMessage(key);
   try {
-    await backend.saveAppSupport(result.value, state.user.uid);
-    adminSupportDirty = false;
-    applyAppSupportData(result.value);
-    resetAdminSupportForm();
-    showFormMessage(els.adminSupportMessage, 'تم حفظ إعدادات الدعم', 'success');
+    await backend.saveAppSupport(result.value, state.user.uid, key);
+    adminSupportDirty[key] = false;
+    appSupportDocs = { ...appSupportDocs, [key]: result.value };
+    applyAppSupportData(appSupportDocs);
+    resetAdminSupportForm(key);
+    showFormMessage(ui.message, 'تم حفظ إعدادات الدعم', 'success');
     showToast('تم حفظ إعدادات الدعم', 'success');
   } catch (error) {
-    showFormMessage(els.adminSupportMessage, firestoreErrorMessage(error), 'error');
+    showFormMessage(ui.message, firestoreErrorMessage(error), 'error');
   } finally {
-    adminSupportBusy = false;
-    setBusy(els.adminSupportSubmit, false);
+    adminSupportBusy[key] = false;
+    setBusy(ui.submit, false);
+  }
+}
+
+function bindAdminSupportForm(slot) {
+  const key = normalizeAppSupportSlot(slot);
+  const ui = appSupportSlotUi(key);
+  if (!ui.form) return;
+  ui.form.addEventListener('submit', (event) => handleAdminSupportSubmit(key, event));
+  ui.form.addEventListener('input', (event) => {
+    adminSupportDirty[key] = true;
+    hideAdminSupportMessage(key);
+    const fieldName = event.target && event.target.name;
+    if (fieldName) clearAdminSupportFieldError(key, fieldName);
+    else if (event.target && ui.wallets && ui.wallets.contains(event.target)) {
+      clearAdminSupportFieldError(key, 'wallets');
+    }
+  });
+  ui.form.addEventListener('change', (event) => {
+    adminSupportDirty[key] = true;
+    const fieldName = event.target && event.target.name;
+    if (fieldName) clearAdminSupportFieldError(key, fieldName);
+  });
+  if (ui.addButton) {
+    ui.addButton.addEventListener('click', () => {
+      adminSupportDirty[key] = true;
+      const row = appendWalletRow({}, ui.variant);
+      const firstInput = row && row.querySelector('.wallet-edit-label');
+      if (firstInput) firstInput.focus();
+    });
   }
 }
 
@@ -2562,7 +2689,7 @@ async function onAuthUser(user) {
     resetChannelForm();
     resetTournamentForm();
     resetAdminGrantForm();
-    resetAdminSupportForm();
+    resetAllAdminSupportForms();
     // Guests keep #tournament so they land on the registration page after
     // login; #admin is still stripped for signed-out visitors.
     if (location.hash === '#admin') clearRouteHash();
@@ -2632,7 +2759,7 @@ async function onAuthUser(user) {
     resetChannelForm();
     resetTournamentForm();
     resetAdminGrantForm();
-    resetAdminSupportForm();
+    resetAllAdminSupportForms();
     logEvent('login');
   }
 
@@ -2814,7 +2941,7 @@ function registerServiceWorker() {
   else window.addEventListener('load', start, { once: true });
 }
 
-const APP_VERSION = '2.8.0';
+const APP_VERSION = '2.8.1';
 const APP_RELEASE_URL = 'https://github.com/yousefmagdy51/yousef-live-hub/releases/latest';
 
 function isNativeDesktop() {
@@ -3584,6 +3711,7 @@ function renderAdminPanels() {
   if (els.adminChannelFormPanel) els.adminChannelFormPanel.hidden = !canChannels;
   if (els.adminChannelsPanel) els.adminChannelsPanel.hidden = !canChannels;
   if (els.adminSupportPanel) els.adminSupportPanel.hidden = !canChannels;
+  if (els.adminSupportPanel2) els.adminSupportPanel2.hidden = !canChannels;
   if (els.adminBansPanel) els.adminBansPanel.hidden = !canBans;
   if (els.adminAdminsPanel) els.adminAdminsPanel.hidden = !owner;
   if (els.adminNoneNotice) els.adminNoneNotice.hidden = canStats || canChannels || canBans || owner;
@@ -4130,47 +4258,74 @@ async function copyInstallLink() {
 }
 
 // ---------------------------------------------------------------------------
-// Support / donation sheet (static fallback in support-config.js + Firestore
-// appSettings/support saved from the admin dashboard)
+// Support / donation sheet: two app-wide slots, primary stored in Firestore
+// `appSettings/support` (falls back to support-config.js) and optional extra
+// slot stored in `appSettings/support-2` (starts empty and hidden), plus
+// per-channel support. All of them open the same shared sheet.
 // ---------------------------------------------------------------------------
 
-function applyAppSupportData(docData) {
+function computeAppSupportSlot(slot, docData) {
+  const key = normalizeAppSupportSlot(slot);
   if (docData && typeof docData === 'object') {
-    supportData = normalizeSupportConfig({
+    return normalizeSupportConfig({
       ...supportConfig,
       donationUrl: docData.donationUrl,
       wallets: docData.wallets,
     });
-  } else {
-    supportData = staticSupportData;
+  }
+  return key === 'secondary' ? staticSecondarySupportData : staticSupportData;
+}
+
+function defaultAppSupportSlot() {
+  if (supportSlots.primary.hasContent) return 'primary';
+  if (supportSlots.secondary.hasContent) return 'secondary';
+  return null;
+}
+
+function applyAppSupportData(docMap) {
+  const source = docMap && typeof docMap === 'object' ? docMap : {};
+  appSupportDocs = {
+    primary: source.primary && typeof source.primary === 'object' ? source.primary : null,
+    secondary: source.secondary && typeof source.secondary === 'object' ? source.secondary : null,
+  };
+  for (const slot of APP_SUPPORT_SLOTS) {
+    supportSlots[slot] = computeAppSupportSlot(slot, appSupportDocs[slot]);
   }
   initSupportUi();
+
+  // Refresh an open app-wide sheet without overwriting a per-channel sheet.
   if (activeSupportSource === 'app' && els.supportModal && !els.supportModal.hidden) {
-    if (supportData.hasContent) {
-      activeSupportData = supportData;
-      renderSupportModal(supportData);
+    const slotData = supportSlots[normalizeAppSupportSlot(activeSupportSlot)];
+    if (slotData.hasContent) {
+      activeSupportData = slotData;
+      renderSupportModal(slotData);
     } else {
       closeSupportModal();
     }
   }
-  if (currentScreen === 'admin' && hasAdminPermission('channels') && !adminSupportDirty) {
-    const keepSuccess =
-      els.adminSupportMessage &&
-      !els.adminSupportMessage.hidden &&
-      els.adminSupportMessage.classList.contains('is-success')
-        ? els.adminSupportMessage.textContent
-        : '';
-    resetAdminSupportForm();
-    if (keepSuccess) showFormMessage(els.adminSupportMessage, keepSuccess, 'success');
+
+  if (currentScreen === 'admin' && hasAdminPermission('channels')) {
+    for (const slot of APP_SUPPORT_SLOTS) {
+      if (adminSupportDirty[slot]) continue;
+      const ui = appSupportSlotUi(slot);
+      const keepSuccess =
+        ui.message &&
+        !ui.message.hidden &&
+        ui.message.classList.contains('is-success')
+          ? ui.message.textContent
+          : '';
+      resetAdminSupportForm(slot);
+      if (keepSuccess) showFormMessage(ui.message, keepSuccess, 'success');
+    }
   }
 }
 
 function startAppSupportSubscription() {
   if (!backend || appSupportUnsub || typeof backend.subscribeAppSupport !== 'function') return;
-  appSupportUnsub = backend.subscribeAppSupport((docData, error) => {
+  appSupportUnsub = backend.subscribeAppSupport((docMap, error) => {
     // Keep the static support-config.js fallback if Firestore is unavailable.
     if (error) return;
-    applyAppSupportData(docData);
+    applyAppSupportData(docMap);
   });
 }
 
@@ -4219,30 +4374,58 @@ function renderSupportModal(data) {
   }
 }
 
-function initSupportUi() {
-  const data = supportData;
-  const entryPoints = [els.landingSupportBtn, els.supportOpenBtn, els.footerSupportLink];
-  if (!data.hasContent) {
-    for (const node of entryPoints) if (node) node.hidden = true;
-    if (els.supportCard) els.supportCard.hidden = true;
-    return;
-  }
+function renderSupportCard(slot, card, titleEl, textEl, buttonEl) {
+  const data = supportSlots[normalizeAppSupportSlot(slot)];
+  if (card) card.hidden = !data.hasContent;
+  if (buttonEl) buttonEl.hidden = !data.hasContent;
+  if (!data.hasContent) return;
+  if (titleEl) titleEl.textContent = data.title;
+  if (textEl) textEl.textContent = data.message;
+}
 
-  if (els.supportCard) els.supportCard.hidden = false;
-  for (const node of entryPoints) if (node) node.hidden = false;
-  if (els.supportCardTitle) els.supportCardTitle.textContent = data.title;
-  if (els.supportCardText) els.supportCardText.textContent = data.message;
-  // Don't overwrite an open per-channel support sheet with app-wide data.
-  if (activeSupportSource === 'app' || !els.supportModal || els.supportModal.hidden) {
-    renderSupportModal(data);
+function initSupportUi() {
+  renderSupportCard(
+    'primary',
+    els.supportCard,
+    els.supportCardTitle,
+    els.supportCardText,
+    els.supportOpenBtn
+  );
+  renderSupportCard(
+    'secondary',
+    els.supportCard2,
+    els.supportCardTitle2,
+    els.supportCardText2,
+    els.supportOpenBtn2
+  );
+
+  const hasAnyAppSupport = Boolean(defaultAppSupportSlot());
+  if (els.landingSupportBtn) els.landingSupportBtn.hidden = !hasAnyAppSupport;
+  if (els.footerSupportLink) els.footerSupportLink.hidden = !hasAnyAppSupport;
+
+  // Keep the hidden sheet pre-filled with the first available app support
+  // slot. When the sheet is open, applyAppSupportData handles refreshing it
+  // without overwriting an open per-channel sheet.
+  if (!els.supportModal || els.supportModal.hidden) {
+    const slot = defaultAppSupportSlot();
+    if (slot) renderSupportModal(supportSlots[slot]);
   }
 }
 
-function openSupportModal(data = supportData, source = 'app') {
-  if (!els.supportModal || !data || !data.hasContent) return;
-  activeSupportData = data;
+function openSupportModal(data = null, source = 'app', slot = null) {
+  let modalData = data;
+  let modalSlot = normalizeAppSupportSlot(slot || 'primary');
+  if (!modalData) {
+    const defaultSlot = defaultAppSupportSlot();
+    if (!defaultSlot) return;
+    modalSlot = defaultSlot;
+    modalData = supportSlots[defaultSlot];
+  }
+  if (!els.supportModal || !modalData || !modalData.hasContent) return;
+  activeSupportData = modalData;
   activeSupportSource = source;
-  renderSupportModal(data);
+  if (source === 'app') activeSupportSlot = modalSlot;
+  renderSupportModal(modalData);
   if (els.supportMessage) hideFormMessage(els.supportMessage);
   supportLastFocus = document.activeElement;
   els.supportModal.hidden = false;
@@ -4356,10 +4539,20 @@ function bindEvents() {
     if (els.installModal && !els.installModal.hidden) setInstallCase(currentInstallCase());
   });
 
-  // Support / donation sheet (landing CTA, home card and footer link)
+  // Support / donation sheet (landing CTA, home cards and footer link)
   if (els.landingSupportBtn) els.landingSupportBtn.addEventListener('click', () => openSupportModal());
-  if (els.supportOpenBtn) els.supportOpenBtn.addEventListener('click', () => openSupportModal());
+  if (els.supportOpenBtn) {
+    els.supportOpenBtn.addEventListener('click', () =>
+      openSupportModal(supportSlots.primary, 'app', 'primary')
+    );
+  }
+  if (els.supportOpenBtn2) {
+    els.supportOpenBtn2.addEventListener('click', () =>
+      openSupportModal(supportSlots.secondary, 'app', 'secondary')
+    );
+  }
   if (els.footerSupportLink) els.footerSupportLink.addEventListener('click', () => openSupportModal());
+
   if (els.supportCloseBtn) els.supportCloseBtn.addEventListener('click', closeSupportModal);
   if (els.supportWallets) els.supportWallets.addEventListener('click', handleSupportWalletsClick);
   if (els.supportModal) {
@@ -4483,31 +4676,7 @@ function bindEvents() {
   }
   if (els.adminGrantCancel) els.adminGrantCancel.addEventListener('click', resetAdminGrantForm);
   if (els.adminList) els.adminList.addEventListener('click', handleAdminGrantsListClick);
-  if (els.adminSupportForm) {
-    els.adminSupportForm.addEventListener('submit', handleAdminSupportSubmit);
-    els.adminSupportForm.addEventListener('input', (event) => {
-      adminSupportDirty = true;
-      hideAdminSupportMessage();
-      const fieldName = event.target && event.target.name;
-      if (fieldName) clearAdminSupportFieldError(fieldName);
-      else if (event.target && event.target.closest('#app-support-wallets')) {
-        clearAdminSupportFieldError('wallets');
-      }
-    });
-    els.adminSupportForm.addEventListener('change', (event) => {
-      adminSupportDirty = true;
-      const fieldName = event.target && event.target.name;
-      if (fieldName) clearAdminSupportFieldError(fieldName);
-    });
-  }
-  if (els.appSupportAddWallet) {
-    els.appSupportAddWallet.addEventListener('click', () => {
-      adminSupportDirty = true;
-      const row = appendWalletRow({}, 'app');
-      const firstInput = row && row.querySelector('.wallet-edit-label');
-      if (firstInput) firstInput.focus();
-    });
-  }
+  for (const slot of APP_SUPPORT_SLOTS) bindAdminSupportForm(slot);
 
   // Routing
   window.addEventListener('hashchange', () => {

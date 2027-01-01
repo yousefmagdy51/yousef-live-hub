@@ -48,6 +48,7 @@ export function installFakeBackend(seed = {}) {
       chatBans: seed.chatBans ? clone(seed.chatBans) : {},
       chatSeq: 0,
       appSupport: seed.appSupport ? clone(seed.appSupport) : null,
+      appSupport2: seed.appSupport2 ? clone(seed.appSupport2) : null,
     };
     const seededAt = '2026-12-01T00:00:00.000Z';
     for (const user of seed.users || []) {
@@ -241,11 +242,17 @@ export function installFakeBackend(seed = {}) {
     return items;
   }
 
+  function appSupportSnapshot() {
+    return {
+      primary: db.appSupport ? clone(db.appSupport) : null,
+      secondary: db.appSupport2 ? clone(db.appSupport2) : null,
+    };
+  }
+
   function emitAppSupport() {
-    const snapshot = db.appSupport ? clone(db.appSupport) : null;
     for (const callback of [...appSupportListeners]) {
       try {
-        callback(clone(snapshot), null);
+        callback(appSupportSnapshot(), null);
       } catch {
         // Ignore listener errors.
       }
@@ -566,20 +573,21 @@ export function installFakeBackend(seed = {}) {
       emitChannels();
     },
 
-    // --- App-wide support settings (donation link + cash entries) ---
+    // --- App-wide support settings (two slots: donation link + cash entries) ---
     // Reading is public (guests included); writing needs the channels permission.
     subscribeAppSupport(callback) {
       appSupportListeners.add(callback);
       Promise.resolve().then(() => {
         if (!appSupportListeners.has(callback)) return;
-        callback(db.appSupport ? clone(db.appSupport) : null, null);
+        callback(appSupportSnapshot(), null);
       });
       return () => appSupportListeners.delete(callback);
     },
 
-    async saveAppSupport({ donationUrl, wallets } = {}, adminUid) {
+    async saveAppSupport({ donationUrl, wallets } = {}, adminUid, slot = 'primary') {
       const admin = requirePermission('channels');
       if (adminUid !== admin.uid) throw fail('permission-denied');
+      const docKey = slot === 'secondary' ? 'appSupport2' : 'appSupport';
       const cleanUrl = String(donationUrl || '').trim();
       if (cleanUrl && !/^https:\/\/\S+$/i.test(cleanUrl)) throw fail('invalid-argument');
       if (cleanUrl.length > 500) throw fail('invalid-argument');
@@ -591,7 +599,7 @@ export function installFakeBackend(seed = {}) {
       if (cleanWallets.some((wallet) => !wallet.label || !wallet.value)) {
         throw fail('invalid-argument');
       }
-      db.appSupport = {
+      db[docKey] = {
         donationUrl: cleanUrl,
         wallets: cleanWallets,
         updatedAt: new Date().toISOString(),

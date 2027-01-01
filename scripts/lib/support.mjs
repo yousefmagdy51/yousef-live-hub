@@ -2,11 +2,13 @@
 // the Node tests. Runs in the browser (app.js) and in Node, so it must stay
 // dependency-free apart from the shared validation helpers.
 //
-// Three kinds of support data exist:
+// Support data comes from:
 // 1. Static app-wide fallback configured in support-config.js (normalizeSupportConfig).
-// 2. App-wide support saved in Firestore `appSettings/support` from the admin
-//    dashboard (validateAppSupport); it overrides the static fallback when present.
-// 3. Per-channel support stored on each channel as optional `supportDonationUrl`
+// 2. Primary app-wide support saved in Firestore `appSettings/support` from the
+//    admin dashboard (validateAppSupport); it overrides the static fallback when present.
+// 3. Optional extra app-wide support saved in `appSettings/support-2` using the
+//    same validation; it starts empty and is hidden until filled.
+// 4. Per-channel support stored on each channel as optional `supportDonationUrl`
 //    and `supportWallets` fields (validateChannelSupport + getChannelSupportView).
 
 import { isSafeHttpsUrl } from './validate.mjs';
