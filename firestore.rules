@@ -54,6 +54,26 @@ service cloud.firestore {
       allow delete: if hasPermission('channels');
     }
 
+    // App-wide support settings (donation link + cash numbers/owner names),
+    // edited from the admin dashboard and publicly readable so guests see the
+    // support buttons. Admins with the channels permission manage it; both the
+    // donation link and the cash list may be empty (which hides the support UI).
+    match /appSettings/{docId} {
+      allow read: if docId == 'support';
+      allow create, update: if hasPermission('channels')
+        && docId == 'support'
+        && request.resource.data.keys().hasOnly(['donationUrl', 'wallets', 'updatedAt', 'updatedBy'])
+        && request.resource.data.donationUrl is string
+        && request.resource.data.donationUrl.size() <= 500
+        && (request.resource.data.donationUrl == ''
+          || request.resource.data.donationUrl.matches('^https://.+'))
+        && request.resource.data.wallets is list
+        && request.resource.data.wallets.size() <= 12
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
     // Owner (legacy admin without `permissions`) can add restricted admins,
     // edit their permissions, or remove them. Restricted admins cannot touch
     // this collection, and nobody can remove/promote themselves.

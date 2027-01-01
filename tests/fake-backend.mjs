@@ -47,6 +47,7 @@ export function installFakeBackend(seed = {}) {
       chatMode: seed.chatMode === 'admins' ? 'admins' : 'all',
       chatBans: seed.chatBans ? clone(seed.chatBans) : {},
       chatSeq: 0,
+      appSupport: seed.appSupport ? clone(seed.appSupport) : null,
     };
     const seededAt = '2026-12-01T00:00:00.000Z';
     for (const user of seed.users || []) {
@@ -133,6 +134,7 @@ export function installFakeBackend(seed = {}) {
   const chatBanListeners = new Set();
   const chatBanListListeners = new Set();
   const adminListeners = new Set();
+  const appSupportListeners = new Set();
   const ADMIN_PERMISSIONS = ['channels', 'stats', 'chatBan', 'chatDelete', 'chatMode'];
 
   function currentUserRecord() {
@@ -237,6 +239,17 @@ export function installFakeBackend(seed = {}) {
       });
     }
     return items;
+  }
+
+  function emitAppSupport() {
+    const snapshot = db.appSupport ? clone(db.appSupport) : null;
+    for (const callback of [...appSupportListeners]) {
+      try {
+        callback(clone(snapshot), null);
+      } catch {
+        // Ignore listener errors.
+      }
+    }
   }
 
   function emitAdmins() {
@@ -551,6 +564,41 @@ export function installFakeBackend(seed = {}) {
       channel.updatedAt = new Date().toISOString();
       persist();
       emitChannels();
+    },
+
+    // --- App-wide support settings (donation link + cash entries) ---
+    // Reading is public (guests included); writing needs the channels permission.
+    subscribeAppSupport(callback) {
+      appSupportListeners.add(callback);
+      Promise.resolve().then(() => {
+        if (!appSupportListeners.has(callback)) return;
+        callback(db.appSupport ? clone(db.appSupport) : null, null);
+      });
+      return () => appSupportListeners.delete(callback);
+    },
+
+    async saveAppSupport({ donationUrl, wallets } = {}, adminUid) {
+      const admin = requirePermission('channels');
+      if (adminUid !== admin.uid) throw fail('permission-denied');
+      const cleanUrl = String(donationUrl || '').trim();
+      if (cleanUrl && !/^https:\/\/\S+$/i.test(cleanUrl)) throw fail('invalid-argument');
+      if (cleanUrl.length > 500) throw fail('invalid-argument');
+      const cleanWallets = (Array.isArray(wallets) ? wallets : []).map((wallet) => ({
+        label: String((wallet && wallet.label) || '').trim(),
+        value: String((wallet && wallet.value) || '').trim(),
+      }));
+      if (cleanWallets.length > 12) throw fail('invalid-argument');
+      if (cleanWallets.some((wallet) => !wallet.label || !wallet.value)) {
+        throw fail('invalid-argument');
+      }
+      db.appSupport = {
+        donationUrl: cleanUrl,
+        wallets: cleanWallets,
+        updatedAt: new Date().toISOString(),
+        updatedBy: admin.uid,
+      };
+      persist();
+      emitAppSupport();
     },
 
     // --- Anonymous usage events ---

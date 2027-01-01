@@ -5,10 +5,12 @@ import { readFile } from 'node:fs/promises';
 import {
   normalizeSupportConfig,
   validateChannelSupport,
+  validateAppSupport,
   getChannelSupportView,
   SUPPORT_DEFAULTS,
   SUPPORT_LIMITS,
   CHANNEL_SUPPORT_TEXT,
+  APP_SUPPORT_ERRORS,
 } from '../scripts/lib/support.mjs';
 import { supportConfig } from '../support-config.js';
 
@@ -129,7 +131,7 @@ test('shipped support-config.js is safe to load and keeps secrets out', async ()
   assert.equal(normalized.hasContent, true);
   assert.deepEqual(
     normalized.wallets.map((wallet) => [wallet.label, wallet.value]),
-    [['محفظة كاش', '01224400611']]
+    [['يوسف مجدي', '01224400611']]
   );
   const source = await readFile(new URL('../support-config.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /AIza|GEMINI|webhook|token/i);
@@ -248,4 +250,90 @@ test('getChannelSupportView derives channel-specific support UI data', () => {
     supportWallets: [{ label: 'فودافون كاش', value: '' }],
   });
   assert.equal(invalid.hasContent, false);
+});
+
+test('validateAppSupport accepts empty fields (hides support) and trims values', () => {
+  const empty = validateAppSupport({
+    donationUrl: '   ',
+    wallets: [
+      { label: '', value: '' },
+      { label: '  ', value: '  ' },
+      null,
+    ],
+  });
+  assert.equal(empty.valid, true);
+  assert.deepEqual(empty.errors, {});
+  assert.deepEqual(empty.value, { donationUrl: '', wallets: [] });
+
+  const filled = validateAppSupport({
+    donationUrl: '  https://example.com/donate/app  ',
+    wallets: [
+      { label: '  يوسف مجدي ', value: ' 01012345678 ' },
+      { label: '', value: '' },
+      { label: 'أحمد', value: '01298765432' },
+    ],
+  });
+  assert.equal(filled.valid, true);
+  assert.deepEqual(filled.errors, {});
+  assert.deepEqual(filled.value, {
+    donationUrl: 'https://example.com/donate/app',
+    wallets: [
+      { label: 'يوسف مجدي', value: '01012345678' },
+      { label: 'أحمد', value: '01298765432' },
+    ],
+  });
+});
+
+test('validateAppSupport accepts cash entries with an empty donation link', () => {
+  const result = validateAppSupport({
+    donationUrl: '',
+    wallets: [{ label: 'يوسف مجدي', value: '01224400611' }],
+  });
+  assert.equal(result.valid, true);
+  assert.deepEqual(result.value, {
+    donationUrl: '',
+    wallets: [{ label: 'يوسف مجدي', value: '01224400611' }],
+  });
+});
+
+test('validateAppSupport rejects unsafe donation links and incomplete cash rows', () => {
+  for (const bad of ['http://example.com/donate', 'javascript:alert(1)', 'https://user:pass@example.com/x', '/x']) {
+    const result = validateAppSupport({ donationUrl: bad });
+    assert.equal(result.valid, false, `expected rejection for ${bad}`);
+    assert.equal(result.errors.donationUrl, APP_SUPPORT_ERRORS.donationUrl);
+    assert.equal(result.value.donationUrl, '');
+  }
+
+  const missingNumber = validateAppSupport({
+    wallets: [{ label: 'يوسف مجدي', value: '' }],
+  });
+  assert.equal(missingNumber.valid, false);
+  assert.equal(missingNumber.errors.wallets, APP_SUPPORT_ERRORS.walletMissing);
+
+  const missingName = validateAppSupport({
+    wallets: [{ label: '', value: '01224400611' }],
+  });
+  assert.equal(missingName.valid, false);
+  assert.equal(missingName.errors.wallets, APP_SUPPORT_ERRORS.walletMissing);
+
+  const longName = validateAppSupport({
+    wallets: [{ label: 'a'.repeat(SUPPORT_LIMITS.labelMax + 1), value: '010' }],
+  });
+  assert.equal(longName.valid, false);
+  assert.equal(longName.errors.wallets, APP_SUPPORT_ERRORS.walletLabelMax);
+
+  const longValue = validateAppSupport({
+    wallets: [{ label: 'يوسف', value: '1'.repeat(SUPPORT_LIMITS.valueMax + 1) }],
+  });
+  assert.equal(longValue.valid, false);
+  assert.equal(longValue.errors.wallets, APP_SUPPORT_ERRORS.walletValueMax);
+
+  const many = Array.from({ length: SUPPORT_LIMITS.walletsMax + 1 }, (_, index) => ({
+    label: `صاحب ${index + 1}`,
+    value: `010000000${index}`,
+  }));
+  const capped = validateAppSupport({ wallets: many });
+  assert.equal(capped.valid, false);
+  assert.equal(capped.errors.wallets, APP_SUPPORT_ERRORS.walletsMax);
+  assert.equal(capped.value.wallets.length, SUPPORT_LIMITS.walletsMax);
 });

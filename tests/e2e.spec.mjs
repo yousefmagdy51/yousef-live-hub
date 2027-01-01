@@ -1873,6 +1873,7 @@ test('restricted chat moderator can ban, unban and delete messages but not manag
   await expect(page.locator('#admin-stats-panel')).toBeHidden();
   await expect(page.locator('#admin-channel-form-panel')).toBeHidden();
   await expect(page.locator('#admin-channels-panel')).toBeHidden();
+  await expect(page.locator('#admin-support-panel')).toBeHidden();
   await expect(page.locator('#admin-admins-panel')).toBeHidden();
   await expect(page.locator('#admin-none-notice')).toBeHidden();
 
@@ -1900,6 +1901,9 @@ test('restricted chat moderator can ban, unban and delete messages but not manag
       deleteChannel: await attempt(() => b.deleteChannel('ch-youtube')),
       getStats: await attempt(() => b.getStats()),
       setChatMode: await attempt(() => b.setChatMode('admins', 'mod-1')),
+      saveAppSupport: await attempt(() =>
+        b.saveAppSupport({ donationUrl: '', wallets: [{ label: 'اسم', value: '010' }] }, 'mod-1')
+      ),
       saveAdmin: await attempt(() =>
         b.saveAdmin('user-1', { permissions: ['stats'], isEdit: false })
       ),
@@ -1916,6 +1920,7 @@ test('restricted chat moderator can ban, unban and delete messages but not manag
     deleteChannel: 'permission-denied',
     getStats: 'permission-denied',
     setChatMode: 'permission-denied',
+    saveAppSupport: 'permission-denied',
     saveAdmin: 'permission-denied',
     deleteAdmin: 'permission-denied',
     listAdmins: 'permission-denied',
@@ -2074,6 +2079,7 @@ test('restricted admin with channels, stats and chatMode permissions gets only t
   await expect(page.locator('#admin-stats-panel')).toBeVisible();
   await expect(page.locator('#admin-channel-form-panel')).toBeVisible();
   await expect(page.locator('#admin-channels-panel')).toBeVisible();
+  await expect(page.locator('#admin-support-panel')).toBeVisible();
   await expect(page.locator('#admin-bans-panel')).toBeHidden();
   await expect(page.locator('#admin-admins-panel')).toBeHidden();
   await expect(page.locator('#admin-none-notice')).toBeHidden();
@@ -2101,11 +2107,15 @@ test('restricted admin with channels, stats and chatMode permissions gets only t
           b.subscribeChatBans((items, error) => (error ? reject(error) : resolve(items)))();
         })
       ),
+      saveAppSupport: await attempt(() =>
+        b.saveAppSupport({ donationUrl: '', wallets: [{ label: 'اسم', value: '010' }] }, 'content-1')
+      ),
       saveAdmin: await attempt(() => b.saveAdmin('user-1', { permissions: ['stats'], isEdit: false })),
     };
   });
   expect(codes).toEqual({
     setChatMode: 'allowed',
+    saveAppSupport: 'allowed',
     banUser: 'permission-denied',
     unbanUser: 'permission-denied',
     deleteChatMessage: 'permission-denied',
@@ -2669,6 +2679,136 @@ test('support sheet hides the cash section when only a donation link is configur
   await expect(page.locator('#support-donate-link')).toHaveAttribute('href', 'https://ko-fi.com/yousef');
   await expect(page.locator('#support-wallets-wrap')).toBeHidden();
   await expect(page.locator('#support-wallets .support-wallet')).toHaveCount(0);
+});
+
+test('admin edits app support settings: donation link, cash number and owner name', async ({ page }) => {
+  const STATIC_SUPPORT = {
+    title: 'ادعم يوسف لايف هب',
+    message: 'لو التطبيق عجبك ساعدنا نكمّل.',
+    note: 'أي دعم بيفرق.',
+    donationLabel: 'تبرع للتطبيق',
+    donationUrl: '',
+    wallets: [{ id: 'cash-wallet', label: 'يوسف مجدي', value: '01224400611' }],
+  };
+  await setupApp(page, {
+    seed: { users: [ADMIN, USER], channels: [YT_CHANNEL] },
+    supportConfig: STATIC_SUPPORT,
+  });
+  await page.goto('/');
+
+  // Guests see the static support fallback before any Firestore settings exist.
+  await expect(page.locator('#landing-support-btn')).toBeVisible();
+
+  await loginAs(page, ADMIN);
+  await page.locator('#admin-open-btn').click();
+  await expect(page.locator('#admin-support-panel')).toBeVisible();
+  await expect(page.locator('#app-support-url')).toHaveValue('');
+
+  // The cash row is prefilled from support-config.js with owner name + number fields.
+  const rows = page.locator('#app-support-wallets .wallet-edit-row');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.nth(0).locator('.wallet-edit-label')).toHaveValue('يوسف مجدي');
+  await expect(rows.nth(0).locator('.wallet-edit-value')).toHaveValue('01224400611');
+  await expect(rows.nth(0).locator('.wallet-edit-label')).toHaveAttribute('placeholder', 'اسم صاحب الرقم');
+  await expect(rows.nth(0).locator('.wallet-edit-value')).toHaveAttribute('placeholder', 'رقم الكاش');
+
+  // Invalid donation URL + incomplete cash row are rejected with Arabic messages.
+  await page.locator('#app-support-url').fill('http://bad.example/donate');
+  await rows.nth(0).locator('.wallet-edit-label').fill('يوسف مجدي');
+  await rows.nth(0).locator('.wallet-edit-value').fill('');
+  await page.locator('#admin-support-submit').click();
+  await expect(page.locator('#err-app-support-url')).toHaveText(
+    'رابط الدعم لازم يبدأ بـ https:// ويكون صحيح'
+  );
+  await expect(page.locator('#err-app-support-wallets')).toHaveText(
+    'اكتب اسم صاحب الرقم والرقم مع بعض، أو امسح الصف'
+  );
+  let db = await readDb(page);
+  expect(db.appSupport).toBeNull();
+
+  // Saving cash entries with the donation link left empty is allowed.
+  await page.locator('#app-support-url').fill('');
+  await rows.nth(0).locator('.wallet-edit-label').fill('يوسف مجدي');
+  await rows.nth(0).locator('.wallet-edit-value').fill('01224400611');
+  await page.locator('#app-support-add-wallet').click();
+  await expect(rows).toHaveCount(2);
+  await rows.nth(1).locator('.wallet-edit-label').fill('أحمد علي');
+  await rows.nth(1).locator('.wallet-edit-value').fill('01099998888');
+  await page.locator('#admin-support-submit').click();
+  await expect(page.locator('#toast')).toHaveText('تم حفظ إعدادات الدعم');
+  await expect(page.locator('#admin-support-message')).toHaveText('تم حفظ إعدادات الدعم');
+  db = await readDb(page);
+  expect(db.appSupport).toMatchObject({
+    donationUrl: '',
+    wallets: [
+      { label: 'يوسف مجدي', value: '01224400611' },
+      { label: 'أحمد علي', value: '01099998888' },
+    ],
+    updatedBy: ADMIN.uid,
+  });
+
+  // The saved data is kept in the form after saving.
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0).locator('.wallet-edit-label')).toHaveValue('يوسف مجدي');
+  await page.locator('#admin-back-btn').click();
+  await logout(page);
+
+  // Guests see the saved cash entries (owner name + number) and no donate link yet.
+  await expect(page.locator('#landing-support-btn')).toBeVisible();
+  await page.locator('#landing-support-btn').click();
+  await expect(page.locator('#support-modal')).toBeVisible();
+  await expect(page.locator('#support-donate-link')).toBeHidden();
+  let wallets = page.locator('#support-wallets .support-wallet');
+  await expect(wallets).toHaveCount(2);
+  await expect(wallets.nth(0).locator('.support-wallet-label')).toHaveText('يوسف مجدي');
+  await expect(wallets.nth(0).locator('.support-wallet-value')).toHaveText('01224400611');
+  await expect(wallets.nth(1).locator('.support-wallet-label')).toHaveText('أحمد علي');
+  await expect(wallets.nth(1).locator('.support-wallet-value')).toHaveText('01099998888');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#support-modal')).toBeHidden();
+
+  // Adding the donation link later shows the donate button before the cash section.
+  await loginAs(page, ADMIN);
+  await page.locator('#admin-open-btn').click();
+  await expect(rows).toHaveCount(2);
+  await page.locator('#app-support-url').fill('https://example.com/donate/app');
+  await page.locator('#admin-support-submit').click();
+  await expect(page.locator('#toast')).toHaveText('تم حفظ إعدادات الدعم');
+  db = await readDb(page);
+  expect(db.appSupport.donationUrl).toBe('https://example.com/donate/app');
+  await page.locator('#admin-back-btn').click();
+  await logout(page);
+
+  await expect(page.locator('#landing-support-btn')).toBeVisible();
+  await page.locator('#landing-support-btn').click();
+  const donateLink = page.locator('#support-donate-link');
+  await expect(donateLink).toBeVisible();
+  await expect(donateLink).toHaveText('تبرع للتطبيق');
+  await expect(donateLink).toHaveAttribute('href', 'https://example.com/donate/app');
+  await expect(donateLink).toHaveAttribute('target', '_blank');
+  await expect(donateLink).toHaveAttribute('rel', 'noopener noreferrer');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#support-modal')).toBeHidden();
+
+  // Clearing both overrides the static fallback and hides all app support UI.
+  await loginAs(page, ADMIN);
+  await page.locator('#admin-open-btn').click();
+  await expect(rows).toHaveCount(2);
+  await page.locator('#app-support-url').fill('');
+  await rows.nth(0).locator('.wallet-edit-remove').click();
+  await expect(rows).toHaveCount(1);
+  await rows.nth(0).locator('.wallet-edit-remove').click();
+  await expect(rows).toHaveCount(0);
+  await page.locator('#admin-support-submit').click();
+  await expect(page.locator('#toast')).toHaveText('تم حفظ إعدادات الدعم');
+  db = await readDb(page);
+  expect(db.appSupport).toMatchObject({ donationUrl: '', wallets: [] });
+  await page.locator('#admin-back-btn').click();
+  await logout(page);
+
+  await expect(page.locator('#landing-support-btn')).toBeHidden();
+  await expect(page.locator('#footer-support-link')).toBeHidden();
+  await expect(page.locator('#support-card')).toBeHidden();
 });
 
 // ---------------------------------------------------------------------------

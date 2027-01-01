@@ -12,11 +12,12 @@
 //
 // - donationUrl: must be an absolute https:// link (PayPal, Ko-fi, Patreon,
 //   Buy Me a Coffee, a donation page, ...). Any other value is ignored.
-// - wallets: Vodafone Cash, Orange Cash, InstaPay, cash wallet, ... Each item
-//   needs a label (shown to users) and a value (the number/address). Examples:
-//     { id: 'vodafone-cash', label: 'فودافون كاش', value: '010xxxxxxxxx' }
-//     { id: 'orange-cash', label: 'اورنج كاش', value: '012xxxxxxxxx' }
-//     { id: 'instapay', label: 'إنستاباي', value: 'name@instapay' }
+// - wallets: cash / mobile wallet entries. Each item needs a label (the
+//   number owner's name, shown to users) and a value (the number/address).
+//   The admin dashboard's "دعم التطبيق" form edits these at runtime and saves
+//   them to Firestore `appSettings/support`, overriding this file. Examples:
+//     { id: 'vodafone-cash', label: 'يوسف مجدي', value: '010xxxxxxxxx' }
+//     { id: 'orange-cash', label: 'محمد أحمد', value: '012xxxxxxxxx' }
 //
 // These values are public by design (they are rendered in the browser).
 
@@ -28,6 +29,6 @@ export const supportConfig = Object.freeze({
   donationUrl: '',
   donationLabel: 'تبرع للتطبيق',
   wallets: [
-    { id: 'cash-wallet', label: 'محفظة كاش', value: '01224400611' },
+    { id: 'cash-wallet', label: 'يوسف مجدي', value: '01224400611' },
   ],
 });

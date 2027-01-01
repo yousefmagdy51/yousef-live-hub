@@ -2,9 +2,11 @@
 // the Node tests. Runs in the browser (app.js) and in Node, so it must stay
 // dependency-free apart from the shared validation helpers.
 //
-// Two kinds of support data exist:
-// 1. App-wide support configured in support-config.js (normalizeSupportConfig).
-// 2. Per-channel support stored on each channel as optional `supportDonationUrl`
+// Three kinds of support data exist:
+// 1. Static app-wide fallback configured in support-config.js (normalizeSupportConfig).
+// 2. App-wide support saved in Firestore `appSettings/support` from the admin
+//    dashboard (validateAppSupport); it overrides the static fallback when present.
+// 3. Per-channel support stored on each channel as optional `supportDonationUrl`
 //    and `supportWallets` fields (validateChannelSupport + getChannelSupportView).
 
 import { isSafeHttpsUrl } from './validate.mjs';
@@ -29,6 +31,14 @@ export const CHANNEL_SUPPORT_TEXT = Object.freeze({
   message:
     'لو القناة عجبتك وحابب تدعمها، تقدر تدعمها من خلال رابط الدعم أو المحافظ الإلكترونية دي:',
   donationLabel: 'تبرع للقناة',
+});
+
+export const APP_SUPPORT_ERRORS = Object.freeze({
+  donationUrl: 'رابط الدعم لازم يبدأ بـ https:// ويكون صحيح',
+  walletMissing: 'اكتب اسم صاحب الرقم والرقم مع بعض، أو امسح الصف',
+  walletLabelMax: `اسم صاحب الرقم لازم يكون ${SUPPORT_LIMITS.labelMax} حرف على الأكثر`,
+  walletValueMax: `رقم الكاش لازم يكون ${SUPPORT_LIMITS.valueMax} حرف على الأكثر`,
+  walletsMax: `أقصى عدد أرقام ${SUPPORT_LIMITS.walletsMax}`,
 });
 
 function cleanText(value, max) {
@@ -93,6 +103,73 @@ export function normalizeSupportConfig(raw) {
   };
 }
 
+function validateWalletRows(rawWallets, messages) {
+  const wallets = [];
+  let walletError = '';
+  if (Array.isArray(rawWallets)) {
+    for (const item of rawWallets) {
+      if (!item || typeof item !== 'object') continue;
+      const label = typeof item.label === 'string' ? item.label.trim() : '';
+      const walletValue = typeof item.value === 'string' ? item.value.trim() : '';
+      if (!label && !walletValue) continue;
+      if (!label || !walletValue) {
+        walletError = walletError || messages.missing;
+        continue;
+      }
+      if (label.length > SUPPORT_LIMITS.labelMax) {
+        walletError = walletError || messages.labelMax;
+        continue;
+      }
+      if (walletValue.length > SUPPORT_LIMITS.valueMax) {
+        walletError = walletError || messages.valueMax;
+        continue;
+      }
+      if (wallets.length >= SUPPORT_LIMITS.walletsMax) {
+        walletError = walletError || messages.tooMany;
+        break;
+      }
+      wallets.push({ label, value: walletValue });
+    }
+  }
+  return { wallets, walletError };
+}
+
+/**
+ * Validate the app-wide support fields entered in the admin dashboard.
+ * Both the donation link and the cash entries are optional; submitting them
+ * empty is valid so support can be hidden again. Returns { valid, errors, value }
+ * where `value` is always `{ donationUrl, wallets }` ready to save.
+ */
+export function validateAppSupport(input) {
+  const source = input && typeof input === 'object' ? input : {};
+  const errors = {};
+  const value = { donationUrl: '', wallets: [] };
+
+  const rawUrl = typeof source.donationUrl === 'string' ? source.donationUrl.trim() : '';
+  if (rawUrl) {
+    if (isSafeHttpsUrl(rawUrl)) {
+      value.donationUrl = rawUrl;
+    } else {
+      errors.donationUrl = APP_SUPPORT_ERRORS.donationUrl;
+    }
+  }
+
+  const { wallets, walletError } = validateWalletRows(source.wallets, {
+    missing: APP_SUPPORT_ERRORS.walletMissing,
+    labelMax: APP_SUPPORT_ERRORS.walletLabelMax,
+    valueMax: APP_SUPPORT_ERRORS.walletValueMax,
+    tooMany: APP_SUPPORT_ERRORS.walletsMax,
+  });
+  if (walletError) errors.wallets = walletError;
+  value.wallets = wallets;
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
+    value,
+  };
+}
+
 /**
  * Validate the optional support fields entered in the admin channel form.
  * Returns { valid, errors, value } where `value` contains only the fields that
@@ -113,33 +190,12 @@ export function validateChannelSupport(input) {
     }
   }
 
-  const wallets = [];
-  let walletError = '';
-  if (Array.isArray(source.wallets)) {
-    for (const item of source.wallets) {
-      if (!item || typeof item !== 'object') continue;
-      const label = typeof item.label === 'string' ? item.label.trim() : '';
-      const walletValue = typeof item.value === 'string' ? item.value.trim() : '';
-      if (!label && !walletValue) continue;
-      if (!label || !walletValue) {
-        walletError = walletError || 'اكتب اسم المحفظة والرقم مع بعض، أو امسح الصف';
-        continue;
-      }
-      if (label.length > SUPPORT_LIMITS.labelMax) {
-        walletError = walletError || `اسم المحفظة لازم يكون ${SUPPORT_LIMITS.labelMax} حرف على الأكثر`;
-        continue;
-      }
-      if (walletValue.length > SUPPORT_LIMITS.valueMax) {
-        walletError = walletError || `رقم المحفظة لازم يكون ${SUPPORT_LIMITS.valueMax} حرف على الأكثر`;
-        continue;
-      }
-      if (wallets.length >= SUPPORT_LIMITS.walletsMax) {
-        walletError = walletError || `أقصى عدد محافظ ${SUPPORT_LIMITS.walletsMax}`;
-        break;
-      }
-      wallets.push({ label, value: walletValue });
-    }
-  }
+  const { wallets, walletError } = validateWalletRows(source.wallets, {
+    missing: 'اكتب اسم المحفظة والرقم مع بعض، أو امسح الصف',
+    labelMax: `اسم المحفظة لازم يكون ${SUPPORT_LIMITS.labelMax} حرف على الأكثر`,
+    valueMax: `رقم المحفظة لازم يكون ${SUPPORT_LIMITS.valueMax} حرف على الأكثر`,
+    tooMany: `أقصى عدد محافظ ${SUPPORT_LIMITS.walletsMax}`,
+  });
   if (walletError) errors.supportWallets = walletError;
   if (wallets.length > 0) value.supportWallets = wallets;
 

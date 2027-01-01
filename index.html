@@ -604,6 +604,32 @@
         <ul id="admin-channels-list" class="admin-list"></ul>
       </section>
 
+      <section id="admin-support-panel" class="panel admin-span-all" aria-labelledby="admin-support-title" hidden>
+        <h2 id="admin-support-title" class="panel-title">دعم التطبيق</h2>
+        <p class="muted admin-panel-hint">الإعدادات دي بتظهر لكل الزوار والمستخدمين في زر «ادعم التطبيق» على صفحة الهبوط والفوتر والرئيسية. سيب الحقول فاضية لو مش عايز حاجة تظهر.</p>
+        <form id="admin-support-form" novalidate>
+          <div class="form-grid">
+            <div class="field field-wide">
+              <label for="app-support-url">رابط دعم التطبيق <span class="optional">(اختياري — رابط دونيشن https)</span></label>
+              <input id="app-support-url" name="donationUrl" type="url" inputmode="url" dir="ltr" autocomplete="off" placeholder="https://..." aria-describedby="err-app-support-url">
+              <p class="field-error" id="err-app-support-url" data-error-for="donationUrl" hidden></p>
+            </div>
+            <div class="field field-wide">
+              <div class="field-label-row">
+                <span class="field-label">الدعم كاش <span class="optional">(اختياري — رقم الكاش واسم صاحب الرقم)</span></span>
+                <button id="app-support-add-wallet" class="btn btn-ghost btn-sm" type="button">+ إضافة رقم</button>
+              </div>
+              <div id="app-support-wallets" class="channel-support-wallets"></div>
+              <p class="field-error" id="err-app-support-wallets" data-error-for="wallets" hidden></p>
+            </div>
+          </div>
+          <p id="admin-support-message" class="form-message" role="status" aria-live="polite" hidden></p>
+          <div class="form-actions">
+            <button id="admin-support-submit" class="btn btn-primary" type="submit">حفظ إعدادات الدعم</button>
+          </div>
+        </form>
+      </section>
+
       <section id="admin-bans-panel" class="panel admin-span-all" aria-labelledby="admin-bans-title" hidden>
         <h2 id="admin-bans-title" class="panel-title">المحظورين من الشات</h2>
         <p class="muted admin-panel-hint">الأعضاء اللي مش قادرين يكتبوا في الشات دلوقتي. تقدر تفك الحظر عن أي حد فيهم.</p>

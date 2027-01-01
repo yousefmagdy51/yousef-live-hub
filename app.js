@@ -19,6 +19,7 @@ import { supportConfig } from './support-config.js';
 import {
   normalizeSupportConfig,
   validateChannelSupport,
+  validateAppSupport,
   getChannelSupportView,
   SUPPORT_LIMITS,
 } from './scripts/lib/support.mjs';
@@ -169,6 +170,15 @@ const els = {
   adminDefaultsNote: $('admin-defaults-note'),
   adminDefaultsList: $('admin-defaults-list'),
   adminChannelsList: $('admin-channels-list'),
+
+  // Admin: app-wide support settings (donation link + cash number/owner name)
+  adminSupportPanel: $('admin-support-panel'),
+  adminSupportForm: $('admin-support-form'),
+  appSupportUrl: $('app-support-url'),
+  appSupportWallets: $('app-support-wallets'),
+  appSupportAddWallet: $('app-support-add-wallet'),
+  adminSupportSubmit: $('admin-support-submit'),
+  adminSupportMessage: $('admin-support-message'),
 
   // Admin stats
   adminStatsPanel: $('admin-stats-panel'),
@@ -392,11 +402,17 @@ let deferredInstallPrompt = null;
 let installLastFocus = null;
 let installCompleted = false;
 
-// Support / donation state: app-wide data from support-config.js plus the
+// Support / donation state: app-wide data from support-config.js, overridden
+// by Firestore `appSettings/support` when the admin saved settings, plus the
 // channel currently shown in the shared support sheet (app or one channel).
-const supportData = normalizeSupportConfig(supportConfig);
+const staticSupportData = normalizeSupportConfig(supportConfig);
+let supportData = staticSupportData;
 let activeSupportData = supportData;
+let activeSupportSource = 'app';
 let supportLastFocus = null;
+let appSupportUnsub = null;
+let adminSupportDirty = false;
+let adminSupportBusy = false;
 
 function hasAdminPermission(permission) {
   if (!state.isAdmin) return false;
@@ -970,6 +986,41 @@ async function createFirebaseBackend() {
       await storeSdk.deleteDoc(storeSdk.doc(db, 'channels', id));
     },
 
+    subscribeAppSupport(callback) {
+      const ref = storeSdk.doc(db, 'appSettings', 'support');
+      return storeSdk.onSnapshot(
+        ref,
+        (snap) => {
+          if (!snap.exists()) {
+            callback(null, null);
+            return;
+          }
+          const d = snap.data() || {};
+          callback(
+            {
+              donationUrl: typeof d.donationUrl === 'string' ? d.donationUrl : '',
+              wallets: Array.isArray(d.wallets) ? d.wallets : [],
+            },
+            null,
+          );
+        },
+        (error) => callback(null, error),
+      );
+    },
+
+    async saveAppSupport({ donationUrl, wallets }, adminUid) {
+      const ref = storeSdk.doc(db, 'appSettings', 'support');
+      await storeSdk.setDoc(ref, {
+        donationUrl: typeof donationUrl === 'string' ? donationUrl : '',
+        wallets: (Array.isArray(wallets) ? wallets : []).map((wallet) => ({
+          label: typeof wallet.label === 'string' ? wallet.label : '',
+          value: typeof wallet.value === 'string' ? wallet.value : '',
+        })),
+        updatedAt: storeSdk.serverTimestamp(),
+        updatedBy: adminUid,
+      });
+    },
+
     async setManualLive(id, value) {
       await storeSdk.updateDoc(storeSdk.doc(db, 'channels', id), {
         manualLive: value === true,
@@ -1229,6 +1280,7 @@ async function route(epoch) {
     showScreen('admin');
     renderAdminPanels();
     renderAdminChannels();
+    resetAdminSupportForm();
     if (hasAdminPermission('stats')) loadAdminStats();
     if (hasAdminPermission('chatBan')) startAdminBansSubscription();
     else stopAdminBansSubscription();
@@ -1702,7 +1754,7 @@ function buildChannelCard(item) {
   supportBtn.className = 'channel-support-btn';
   supportBtn.innerHTML =
     '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M12 20.3 4.6 13a4.7 4.7 0 0 1 0-6.7 4.7 4.7 0 0 1 6.7 0l.7.7.7-.7a4.7 4.7 0 0 1 6.7 0 4.7 4.7 0 0 1 0 6.7L12 20.3Z"/></svg><span>ادعم القناة</span>';
-  supportBtn.addEventListener('click', () => openSupportModal(channelSupport));
+  supportBtn.addEventListener('click', () => openSupportModal(channelSupport, 'channel'));
   wrapper.append(card, supportBtn);
   return wrapper;
 }
@@ -2128,14 +2180,23 @@ function showChannelFormErrors(errors) {
   if (firstInvalid) firstInvalid.focus();
 }
 
-// Admin channel form: optional per-channel support wallets (dynamic rows).
-function updateWalletAddButton() {
-  if (!els.channelSupportAddWallet || !els.channelSupportWallets) return;
-  els.channelSupportAddWallet.disabled =
-    els.channelSupportWallets.children.length >= SUPPORT_LIMITS.walletsMax;
+// Admin forms: optional support cash entries (dynamic rows). The channel form
+// asks for the wallet name/type + number; the app support form asks for the
+// number owner's name + the cash number (the owner name is stored as `label`).
+function walletElements(variant = 'channel') {
+  return variant === 'app'
+    ? { container: els.appSupportWallets, addButton: els.appSupportAddWallet }
+    : { container: els.channelSupportWallets, addButton: els.channelSupportAddWallet };
 }
 
-function createWalletRow(wallet = {}) {
+function updateWalletAddButton(variant = 'channel') {
+  const { container, addButton } = walletElements(variant);
+  if (!addButton || !container) return;
+  addButton.disabled = container.children.length >= SUPPORT_LIMITS.walletsMax;
+}
+
+function createWalletRow(wallet = {}, variant = 'channel') {
+  const isApp = variant === 'app';
   const row = document.createElement('div');
   row.className = 'wallet-edit-row';
 
@@ -2144,8 +2205,8 @@ function createWalletRow(wallet = {}) {
   label.className = 'wallet-edit-label';
   label.maxLength = SUPPORT_LIMITS.labelMax;
   label.autocomplete = 'off';
-  label.placeholder = 'اسم المحفظة (مثال: فودافون كاش)';
-  label.setAttribute('aria-label', 'اسم المحفظة');
+  label.placeholder = isApp ? 'اسم صاحب الرقم' : 'اسم المحفظة (مثال: فودافون كاش)';
+  label.setAttribute('aria-label', isApp ? 'اسم صاحب الرقم' : 'اسم المحفظة');
   label.value = wallet.label || '';
 
   const value = document.createElement('input');
@@ -2154,49 +2215,174 @@ function createWalletRow(wallet = {}) {
   value.maxLength = SUPPORT_LIMITS.valueMax;
   value.dir = 'ltr';
   value.autocomplete = 'off';
-  value.placeholder = 'الرقم أو الحساب';
-  value.setAttribute('aria-label', 'رقم المحفظة');
+  value.placeholder = isApp ? 'رقم الكاش' : 'الرقم أو الحساب';
+  value.setAttribute('aria-label', isApp ? 'رقم الكاش' : 'رقم المحفظة');
   value.value = wallet.value || '';
 
   const remove = document.createElement('button');
   remove.type = 'button';
   remove.className = 'btn btn-ghost btn-sm wallet-edit-remove';
-  remove.setAttribute('aria-label', 'حذف المحفظة');
-  remove.title = 'حذف المحفظة';
+  remove.setAttribute('aria-label', isApp ? 'حذف الرقم' : 'حذف المحفظة');
+  remove.title = isApp ? 'حذف الرقم' : 'حذف المحفظة';
   remove.textContent = '×';
   remove.addEventListener('click', () => {
     row.remove();
-    updateWalletAddButton();
+    updateWalletAddButton(variant);
+    if (isApp) adminSupportDirty = true;
   });
 
   row.append(label, value, remove);
   return row;
 }
 
-function appendWalletRow(wallet = {}) {
-  if (!els.channelSupportWallets) return null;
-  if (els.channelSupportWallets.children.length >= SUPPORT_LIMITS.walletsMax) return null;
-  const row = createWalletRow(wallet);
-  els.channelSupportWallets.append(row);
-  updateWalletAddButton();
+function appendWalletRow(wallet = {}, variant = 'channel') {
+  const { container } = walletElements(variant);
+  if (!container) return null;
+  if (container.children.length >= SUPPORT_LIMITS.walletsMax) return null;
+  const row = createWalletRow(wallet, variant);
+  container.append(row);
+  updateWalletAddButton(variant);
   return row;
 }
 
-function resetChannelWalletRows(wallets = []) {
-  if (!els.channelSupportWallets) return;
-  els.channelSupportWallets.replaceChildren();
+function resetWalletRows(variant = 'channel', wallets = []) {
+  const { container } = walletElements(variant);
+  if (!container) return;
+  container.replaceChildren();
   const list = Array.isArray(wallets) ? wallets : [];
-  for (const wallet of list) appendWalletRow(wallet);
-  if (els.channelSupportWallets.children.length === 0) appendWalletRow();
-  updateWalletAddButton();
+  for (const wallet of list) appendWalletRow(wallet, variant);
+  if (container.children.length === 0) appendWalletRow({}, variant);
+  updateWalletAddButton(variant);
 }
 
-function readChannelWalletRows() {
-  if (!els.channelSupportWallets) return [];
-  return Array.from(els.channelSupportWallets.children).map((row) => ({
+function readWalletRows(variant = 'channel') {
+  const { container } = walletElements(variant);
+  if (!container) return [];
+  return Array.from(container.children).map((row) => ({
     label: row.querySelector('.wallet-edit-label')?.value ?? '',
     value: row.querySelector('.wallet-edit-value')?.value ?? '',
   }));
+}
+
+function resetChannelWalletRows(wallets = []) {
+  resetWalletRows('channel', wallets);
+}
+
+function readChannelWalletRows() {
+  return readWalletRows('channel');
+}
+
+function resetAppSupportWalletRows(wallets = []) {
+  resetWalletRows('app', wallets);
+}
+
+function readAppSupportWalletRows() {
+  return readWalletRows('app');
+}
+
+// Admin "app support" form: donation link + cash number/owner name entries.
+function hideAdminSupportMessage() {
+  if (els.adminSupportMessage) hideFormMessage(els.adminSupportMessage);
+}
+
+function clearAdminSupportErrors() {
+  if (!els.adminSupportForm) return;
+  for (const errEl of els.adminSupportForm.querySelectorAll('[data-error-for]')) {
+    errEl.textContent = '';
+    errEl.hidden = true;
+  }
+  for (const field of els.adminSupportForm.querySelectorAll('[aria-invalid="true"]')) {
+    field.removeAttribute('aria-invalid');
+  }
+}
+
+function clearAdminSupportFieldError(fieldName) {
+  if (!els.adminSupportForm) return;
+  const errEl = els.adminSupportForm.querySelector(
+    `[data-error-for="${CSS.escape(fieldName)}"]`
+  );
+  if (errEl) {
+    errEl.textContent = '';
+    errEl.hidden = true;
+  }
+  if (fieldName === 'wallets' && els.appSupportWallets) {
+    for (const input of els.appSupportWallets.querySelectorAll('[aria-invalid="true"]')) {
+      input.removeAttribute('aria-invalid');
+    }
+    return;
+  }
+  const field = els.adminSupportForm.elements.namedItem(fieldName);
+  if (field && typeof field.removeAttribute === 'function') {
+    field.removeAttribute('aria-invalid');
+  }
+}
+
+function showAdminSupportErrors(errors) {
+  clearAdminSupportErrors();
+  if (!els.adminSupportForm) return;
+  let firstInvalid = null;
+  for (const [fieldName, message] of Object.entries(errors)) {
+    const errEl = els.adminSupportForm.querySelector(
+      `[data-error-for="${CSS.escape(fieldName)}"]`
+    );
+    if (errEl) {
+      errEl.textContent = message;
+      errEl.hidden = false;
+    }
+    if (fieldName === 'wallets' && els.appSupportWallets) {
+      const inputs = els.appSupportWallets.querySelectorAll('input');
+      for (const input of inputs) input.setAttribute('aria-invalid', 'true');
+      if (!firstInvalid && inputs[0]) firstInvalid = inputs[0];
+      continue;
+    }
+    const field = els.adminSupportForm.elements.namedItem(fieldName);
+    if (field && typeof field.setAttribute === 'function') {
+      field.setAttribute('aria-invalid', 'true');
+      if (!firstInvalid) firstInvalid = field;
+    }
+  }
+  if (firstInvalid) firstInvalid.focus();
+}
+
+function resetAdminSupportForm() {
+  if (!els.adminSupportForm) return;
+  els.adminSupportForm.reset();
+  clearAdminSupportErrors();
+  hideAdminSupportMessage();
+  if (els.appSupportUrl) els.appSupportUrl.value = supportData.donationUrl || '';
+  resetAppSupportWalletRows(supportData.wallets);
+  adminSupportDirty = false;
+}
+
+async function handleAdminSupportSubmit(event) {
+  event.preventDefault();
+  if (adminSupportBusy || !state.user || !hasAdminPermission('channels')) return;
+  const result = validateAppSupport({
+    donationUrl: els.appSupportUrl ? els.appSupportUrl.value : '',
+    wallets: readAppSupportWalletRows(),
+  });
+  if (!result.valid) {
+    showAdminSupportErrors(result.errors);
+    showToast('راجع الحقول المطلوبة', 'error');
+    return;
+  }
+
+  adminSupportBusy = true;
+  setBusy(els.adminSupportSubmit, true);
+  hideAdminSupportMessage();
+  try {
+    await backend.saveAppSupport(result.value, state.user.uid);
+    adminSupportDirty = false;
+    applyAppSupportData(result.value);
+    resetAdminSupportForm();
+    showFormMessage(els.adminSupportMessage, 'تم حفظ إعدادات الدعم', 'success');
+    showToast('تم حفظ إعدادات الدعم', 'success');
+  } catch (error) {
+    showFormMessage(els.adminSupportMessage, firestoreErrorMessage(error), 'error');
+  } finally {
+    adminSupportBusy = false;
+    setBusy(els.adminSupportSubmit, false);
+  }
 }
 
 function resetChannelForm() {
@@ -2376,6 +2562,7 @@ async function onAuthUser(user) {
     resetChannelForm();
     resetTournamentForm();
     resetAdminGrantForm();
+    resetAdminSupportForm();
     // Guests keep #tournament so they land on the registration page after
     // login; #admin is still stripped for signed-out visitors.
     if (location.hash === '#admin') clearRouteHash();
@@ -2445,6 +2632,7 @@ async function onAuthUser(user) {
     resetChannelForm();
     resetTournamentForm();
     resetAdminGrantForm();
+    resetAdminSupportForm();
     logEvent('login');
   }
 
@@ -2626,7 +2814,7 @@ function registerServiceWorker() {
   else window.addEventListener('load', start, { once: true });
 }
 
-const APP_VERSION = '2.7.1';
+const APP_VERSION = '2.8.0';
 const APP_RELEASE_URL = 'https://github.com/yousefmagdy51/yousef-live-hub/releases/latest';
 
 function isNativeDesktop() {
@@ -3395,6 +3583,7 @@ function renderAdminPanels() {
   if (els.adminStatsPanel) els.adminStatsPanel.hidden = !canStats;
   if (els.adminChannelFormPanel) els.adminChannelFormPanel.hidden = !canChannels;
   if (els.adminChannelsPanel) els.adminChannelsPanel.hidden = !canChannels;
+  if (els.adminSupportPanel) els.adminSupportPanel.hidden = !canChannels;
   if (els.adminBansPanel) els.adminBansPanel.hidden = !canBans;
   if (els.adminAdminsPanel) els.adminAdminsPanel.hidden = !owner;
   if (els.adminNoneNotice) els.adminNoneNotice.hidden = canStats || canChannels || canBans || owner;
@@ -3941,8 +4130,49 @@ async function copyInstallLink() {
 }
 
 // ---------------------------------------------------------------------------
-// Support / donation sheet (config lives in support-config.js)
+// Support / donation sheet (static fallback in support-config.js + Firestore
+// appSettings/support saved from the admin dashboard)
 // ---------------------------------------------------------------------------
+
+function applyAppSupportData(docData) {
+  if (docData && typeof docData === 'object') {
+    supportData = normalizeSupportConfig({
+      ...supportConfig,
+      donationUrl: docData.donationUrl,
+      wallets: docData.wallets,
+    });
+  } else {
+    supportData = staticSupportData;
+  }
+  initSupportUi();
+  if (activeSupportSource === 'app' && els.supportModal && !els.supportModal.hidden) {
+    if (supportData.hasContent) {
+      activeSupportData = supportData;
+      renderSupportModal(supportData);
+    } else {
+      closeSupportModal();
+    }
+  }
+  if (currentScreen === 'admin' && hasAdminPermission('channels') && !adminSupportDirty) {
+    const keepSuccess =
+      els.adminSupportMessage &&
+      !els.adminSupportMessage.hidden &&
+      els.adminSupportMessage.classList.contains('is-success')
+        ? els.adminSupportMessage.textContent
+        : '';
+    resetAdminSupportForm();
+    if (keepSuccess) showFormMessage(els.adminSupportMessage, keepSuccess, 'success');
+  }
+}
+
+function startAppSupportSubscription() {
+  if (!backend || appSupportUnsub || typeof backend.subscribeAppSupport !== 'function') return;
+  appSupportUnsub = backend.subscribeAppSupport((docData, error) => {
+    // Keep the static support-config.js fallback if Firestore is unavailable.
+    if (error) return;
+    applyAppSupportData(docData);
+  });
+}
 
 function renderSupportModal(data) {
   if (els.supportTitle) els.supportTitle.textContent = data.title;
@@ -4002,12 +4232,16 @@ function initSupportUi() {
   for (const node of entryPoints) if (node) node.hidden = false;
   if (els.supportCardTitle) els.supportCardTitle.textContent = data.title;
   if (els.supportCardText) els.supportCardText.textContent = data.message;
-  renderSupportModal(data);
+  // Don't overwrite an open per-channel support sheet with app-wide data.
+  if (activeSupportSource === 'app' || !els.supportModal || els.supportModal.hidden) {
+    renderSupportModal(data);
+  }
 }
 
-function openSupportModal(data = supportData) {
+function openSupportModal(data = supportData, source = 'app') {
   if (!els.supportModal || !data || !data.hasContent) return;
   activeSupportData = data;
+  activeSupportSource = source;
   renderSupportModal(data);
   if (els.supportMessage) hideFormMessage(els.supportMessage);
   supportLastFocus = document.activeElement;
@@ -4249,6 +4483,31 @@ function bindEvents() {
   }
   if (els.adminGrantCancel) els.adminGrantCancel.addEventListener('click', resetAdminGrantForm);
   if (els.adminList) els.adminList.addEventListener('click', handleAdminGrantsListClick);
+  if (els.adminSupportForm) {
+    els.adminSupportForm.addEventListener('submit', handleAdminSupportSubmit);
+    els.adminSupportForm.addEventListener('input', (event) => {
+      adminSupportDirty = true;
+      hideAdminSupportMessage();
+      const fieldName = event.target && event.target.name;
+      if (fieldName) clearAdminSupportFieldError(fieldName);
+      else if (event.target && event.target.closest('#app-support-wallets')) {
+        clearAdminSupportFieldError('wallets');
+      }
+    });
+    els.adminSupportForm.addEventListener('change', (event) => {
+      adminSupportDirty = true;
+      const fieldName = event.target && event.target.name;
+      if (fieldName) clearAdminSupportFieldError(fieldName);
+    });
+  }
+  if (els.appSupportAddWallet) {
+    els.appSupportAddWallet.addEventListener('click', () => {
+      adminSupportDirty = true;
+      const row = appendWalletRow({}, 'app');
+      const firstInput = row && row.querySelector('.wallet-edit-label');
+      if (firstInput) firstInput.focus();
+    });
+  }
 
   // Routing
   window.addEventListener('hashchange', () => {
@@ -4292,6 +4551,8 @@ async function init() {
   if (isNativeDesktop()) {
     void checkForAppUpdate();
   }
+
+  startAppSupportSubscription();
 
   // Anonymous usage counters (no personal data) and install tracking.
   trackVisitOnce();
