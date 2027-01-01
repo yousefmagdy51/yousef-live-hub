@@ -572,14 +572,12 @@ export function installFakeBackend(seed = {}) {
     },
 
     // --- Chat ---
+    // Reading the community chat is public (guests included); writing still
+    // requires a signed-in, non-banned member (see sendChatMessage below).
     subscribeChatMessages(callback) {
       chatMessageListeners.add(callback);
       Promise.resolve().then(() => {
         if (!chatMessageListeners.has(callback)) return;
-        if (!currentUserRecord()) {
-          callback([], fail('permission-denied'));
-          return;
-        }
         callback(chatMessagesArray(), null);
       });
       return () => chatMessageListeners.delete(callback);

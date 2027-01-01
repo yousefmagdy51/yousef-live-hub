@@ -112,10 +112,10 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
     }
 
-    // Community chat. Any signed-in user can read and (when not banned, and
-    // when chat is open or they are admin) write their own message.
+    // Community chat. Reading is public (guests included, no sign-in needed);
+    // signed-in users can write when not banned and chat is open or they are admin.
     match /chatMessages/{messageId} {
-      allow read: if signedIn();
+      allow read: if true;
       allow create: if canChatWrite() && validChatMessage();
       allow update: if false;
       allow delete: if hasPermission('chatDelete');
@@ -135,9 +135,10 @@ service cloud.firestore {
       allow delete: if hasPermission('chatBan');
     }
 
-    // Chat settings (mode: 'all' | 'admins'). Readable by signed-in users.
+    // Chat settings (mode: 'all' | 'admins'). Publicly readable so guests can
+    // see the current chat mode; only admins with chatMode can change it.
     match /chatSettings/{docId} {
-      allow read: if signedIn();
+      allow read: if true;
       allow create, update: if hasPermission('chatMode')
         && docId == 'config'
         && request.resource.data.keys().hasOnly(['mode', 'updatedAt', 'updatedBy'])

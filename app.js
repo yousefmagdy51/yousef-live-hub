@@ -118,6 +118,7 @@ const els = {
   chatEmpty: $('chat-empty'),
   chatMessages: $('chat-messages'),
   chatGuestNotice: $('chat-guest-notice'),
+  chatGuestLoginBtn: $('chat-guest-login-btn'),
   chatBannedNotice: $('chat-banned-notice'),
   chatForm: $('chat-form'),
   chatInput: $('chat-input'),
@@ -1180,8 +1181,19 @@ function clearRouteHash() {
 
 async function route(epoch) {
   if (!state.user) {
-    stopChatSubscriptions();
     stopAdminSubscriptions();
+    if (location.hash === '#admin') clearRouteHash();
+    // The community chat is public read-only for guests (writing still needs
+    // an account), so guests can open it from the landing page or #chat.
+    if (location.hash === '#chat') {
+      updateHomeHeader();
+      showScreen('chat');
+      startChatSubscriptions();
+      renderChat();
+      return;
+    }
+    stopChatSubscriptions();
+    updateHomeHeader();
     showScreen('auth');
     return;
   }
@@ -1284,6 +1296,16 @@ function prefersReducedMotion() {
 // ---------------------------------------------------------------------------
 // Authentication flows
 // ---------------------------------------------------------------------------
+
+function openAuthForm(mode) {
+  setAuthMode(mode, true);
+  if (els.authCard && typeof els.authCard.scrollIntoView === 'function') {
+    els.authCard.scrollIntoView({
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      block: 'center',
+    });
+  }
+}
 
 function setAuthMode(mode, moveFocus = false) {
   state.authMode = mode;
@@ -2364,7 +2386,9 @@ async function onAuthUser(user) {
     updateHomeHeader();
     renderChannelLists();
     renderAdminChannels();
-    showScreen('auth');
+    // Guests can still open the public read-only chat via #chat; every other
+    // hash (including #tournament) keeps showing the landing/login screen.
+    await route(epoch);
 
     notifiedLiveIds = null;
     updateNotifyButton();
@@ -2602,7 +2626,7 @@ function registerServiceWorker() {
   else window.addEventListener('load', start, { once: true });
 }
 
-const APP_VERSION = '2.7.0';
+const APP_VERSION = '2.7.1';
 const APP_RELEASE_URL = 'https://github.com/yousefmagdy51/yousef-live-hub/releases/latest';
 
 function isNativeDesktop() {
@@ -2694,7 +2718,7 @@ function stopChatSubscriptions() {
 }
 
 function startChatSubscriptions() {
-  if (!state.user || !backend) return;
+  if (!backend) return;
   if (els.chatLoading) els.chatLoading.hidden = chatMessages.length > 0;
   if (els.chatError) { els.chatError.hidden = true; els.chatError.textContent = ''; }
   if (!chatMessagesUnsub) {
@@ -2714,7 +2738,7 @@ function startChatSubscriptions() {
       renderChatState();
     });
   }
-  if (!chatBanUnsub) {
+  if (state.user && !chatBanUnsub) {
     chatBanUnsub = backend.subscribeChatBan(state.user.uid, (banned) => {
       chatBanned = Boolean(banned);
       renderChatState();
@@ -2750,7 +2774,7 @@ function renderChatState() {
   }
   if (els.chatModeNote) {
     if (!signedIn) {
-      els.chatModeNote.textContent = 'سجّل دخول عشان تشوف وتكتب في الشات.';
+      els.chatModeNote.textContent = 'الشات متاح للقراءة للكل — سجّل دخول عشان تكتب.';
     } else if (chatBanned) {
       els.chatModeNote.textContent = 'أنت محظور من الشات.';
     } else if (chatMode === 'admins') {
@@ -4046,12 +4070,6 @@ function bindEvents() {
     });
   }
   // Landing + auth screen
-  const openAuthForm = (mode) => {
-    setAuthMode(mode, true);
-    if (els.authCard && typeof els.authCard.scrollIntoView === 'function') {
-      els.authCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  };
   els.landingLoginBtn.addEventListener('click', () => openAuthForm('login'));
   els.landingRegisterBtn.addEventListener('click', () => openAuthForm('register'));
   els.publicRetryChannelsBtn.addEventListener('click', restartChannelsSubscription);
@@ -4165,7 +4183,6 @@ function bindEvents() {
   }
   if (els.bottomNavChat) {
     els.bottomNavChat.addEventListener('click', () => {
-      if (!state.user) return;
       location.hash = '#chat';
     });
   }
@@ -4173,6 +4190,13 @@ function bindEvents() {
     els.chatBackBtn.addEventListener('click', () => {
       clearRouteHash();
       route();
+    });
+  }
+  if (els.chatGuestLoginBtn) {
+    els.chatGuestLoginBtn.addEventListener('click', () => {
+      clearRouteHash();
+      void route();
+      openAuthForm('login');
     });
   }
   if (els.chatForm) {

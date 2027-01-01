@@ -1493,36 +1493,78 @@ test('tournament registration reports Discord failures, keeps the values and all
 // Community chat
 // ---------------------------------------------------------------------------
 
-test('chat requires sign-in and signed-in users can send messages', async ({ page }) => {
+test('guests can read the chat without sign-in, and signed-in users can send messages', async ({ page }) => {
   await setupApp(page, {
-    seed: { users: [USER, ADMIN], channels: [YT_CHANNEL] },
+    seed: {
+      users: [USER, ADMIN],
+      channels: [YT_CHANNEL],
+      chatMessages: [SEED_CHAT_MESSAGE],
+    },
   });
   await page.goto('/');
 
-  // Guests cannot open the chat, even by changing the hash directly.
+  // Guests see the public chat entry on the landing page and in the footer.
   await expect(page.locator('#auth-screen')).toBeVisible();
+  await expect(page.locator('#landing-chat-btn')).toBeVisible();
+  await expect(page.locator('#footer-chat-link')).toBeVisible();
+  await page.locator('#landing-chat-btn').click();
+  await expect(page.locator('#chat-screen')).toBeVisible();
+  await expect(page.locator('#auth-screen')).toBeHidden();
+
+  // Guests read messages and see who wrote them, but cannot write or moderate.
+  const messages = page.locator('#chat-messages .chat-msg');
+  await expect(messages).toHaveCount(1);
+  await expect(messages.locator('.chat-msg-text')).toHaveText(SEED_CHAT_MESSAGE.text);
+  await expect(messages.locator('.chat-msg-name')).toHaveText('viewer');
+  await expect(page.locator('#chat-guest-notice')).toBeVisible();
+  await expect(page.locator('#chat-mode-note')).toHaveText(
+    'الشات متاح للقراءة للكل — سجّل دخول عشان تكتب.'
+  );
+  await expect(page.locator('#chat-input')).toBeDisabled();
+  await expect(page.locator('#chat-send-btn')).toBeDisabled();
+  await expect(page.locator('#chat-mode-toggle')).toBeHidden();
+  await expect(page.locator('#chat-ai-panel')).toBeHidden();
+  await expect(messages.locator('.chat-ban-btn')).toHaveCount(0);
+  await expect(messages.locator('.chat-delete-btn')).toHaveCount(0);
+
+  // Back returns guests to the landing page; #chat works directly too.
+  await page.locator('#chat-back-btn').click();
+  await expect(page.locator('#auth-screen')).toBeVisible();
+  await expect(page.locator('#chat-screen')).toBeHidden();
   await page.evaluate(() => {
     window.location.hash = '#chat';
   });
-  await expect(page.locator('#chat-screen')).toBeHidden();
-  await expect(page.locator('#auth-screen')).toBeVisible();
-
-  // Signing in while #chat is in the URL lands on the chat screen.
-  await fillLogin(page, USER.email, USER.password);
   await expect(page.locator('#chat-screen')).toBeVisible();
-  await expect(page.locator('#chat-empty')).toBeVisible();
+  await expect(messages).toHaveCount(1);
+
+  // The guest sign-in button goes back to the landing login form.
+  await page.locator('#chat-guest-login-btn').click();
+  await expect(page.locator('#auth-screen')).toBeVisible();
+  await expect(page.locator('#chat-screen')).toBeHidden();
+  await expect(page.locator('#login-form')).toBeVisible();
+  await expect(page.locator('#login-email')).toBeFocused();
+
+  // After login the bottom nav opens chat with writing enabled.
+  await fillLogin(page, USER.email, USER.password);
+  await expect(page.locator('#home-screen')).toBeVisible();
+  await page.locator('#bottom-nav-chat').click();
+  await expect(page.locator('#chat-screen')).toBeVisible();
+  await expect(page.locator('#home-screen')).toBeHidden();
+  await expect(page.locator('#chat-guest-notice')).toBeHidden();
   await expect(page.locator('#chat-mode-note')).toHaveText('أي حد مسجّل دخول يقدر يكتب.');
   await expect(page.locator('#chat-input')).toBeEnabled();
+  await expect(page.locator('#chat-send-btn')).toBeEnabled();
   await expect(page.locator('#chat-mode-toggle')).toBeHidden();
   await expect(page.locator('#chat-ai-panel')).toBeHidden();
+  await expect(messages).toHaveCount(1);
 
   await page.locator('#chat-input').fill('أهلاً يا شباب');
   await page.locator('#chat-send-btn').click();
-  const messages = page.locator('#chat-messages .chat-msg');
-  await expect(messages).toHaveCount(1);
-  await expect(messages.locator('.chat-msg-text')).toHaveText('أهلاً يا شباب');
-  await expect(messages.locator('.chat-msg-name')).toHaveText('viewer');
-  await expect(messages.locator('.chat-ban-btn')).toHaveCount(0);
+  await expect(messages).toHaveCount(2);
+  const sent = messages.nth(1);
+  await expect(sent.locator('.chat-msg-text')).toHaveText('أهلاً يا شباب');
+  await expect(sent.locator('.chat-msg-name')).toHaveText('viewer');
+  await expect(sent.locator('.chat-ban-btn')).toHaveCount(0);
   await expect(page.locator('#chat-input')).toHaveValue('');
   await expect(page.locator('#chat-empty')).toBeHidden();
 
@@ -1534,7 +1576,7 @@ test('chat requires sign-in and signed-in users can send messages', async ({ pag
   await page.locator('#bottom-nav-chat').click();
   await expect(page.locator('#chat-screen')).toBeVisible();
   await expect(page.locator('#home-screen')).toBeHidden();
-  await expect(messages).toHaveCount(1);
+  await expect(messages).toHaveCount(2);
 
   // Logging out and back in reloads chat messages cleanly.
   await page.locator('#chat-back-btn').click();
@@ -1542,7 +1584,7 @@ test('chat requires sign-in and signed-in users can send messages', async ({ pag
   await loginAs(page, USER);
   await page.locator('#bottom-nav-chat').click();
   await expect(page.locator('#chat-screen')).toBeVisible();
-  await expect(messages).toHaveCount(1);
+  await expect(messages).toHaveCount(2);
 });
 
 test('admin can limit chat to admins and ban a member from writing', async ({ page }) => {

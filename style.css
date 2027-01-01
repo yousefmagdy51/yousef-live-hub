@@ -2757,6 +2757,14 @@ body[data-theme='light'] .update-banner {
 .chat-field { flex: 1; margin: 0; }
 .chat-field input { width: 100%; }
 .chat-form .btn { white-space: nowrap; }
+.chat-guest-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+}
+.chat-guest-notice p { margin: 0; }
 .chat-empty-hint { color: var(--muted); }
 @media (max-width: 640px) {
   .chat-msg { max-width: 100%; }
