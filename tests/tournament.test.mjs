@@ -1,10 +1,6 @@
 // Unit tests for the tournament registration validation and Discord payload.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { readFile, rm, writeFile } from 'node:fs/promises';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import {
   TOURNAMENT_LIMITS,
@@ -15,10 +11,14 @@ import {
 } from '../scripts/lib/tournament.mjs';
 import { tournamentConfig } from '../tournament-config.js';
 
-test('tournament config points to the official Discord invite and no public webhook', () => {
+test('tournament config points to the official Discord invite and the Worker endpoint, never a public webhook', () => {
   assert.equal(tournamentConfig.discordInviteUrl, 'https://discord.gg/KwyqKfuC6M');
   assert.equal(tournamentConfig.discordServerName, 'JOE');
-  assert.equal(tournamentConfig.webhookUrl, '');
+  assert.equal(
+    tournamentConfig.registrationEndpoint,
+    'https://ylh-ai.yousefmagdy51.workers.dev/tournament',
+  );
+  assert.equal(tournamentConfig.webhookUrl, undefined);
 });
 
 test('isDiscordWebhookUrl accepts only real Discord webhook URLs', () => {
@@ -129,37 +129,4 @@ test('buildRegistrationPayload builds a safe Discord embed and never includes th
     whatsapp: '01012345678',
   });
   assert.equal(local.embeds[0].fields.length, 3);
-});
-
-test('inject script replaces the placeholder only in its target and rejects invalid URLs', async () => {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const script = path.join(root, 'scripts', 'inject-tournament-webhook.mjs');
-  const targetName = `.tmp-tournament-config-${process.pid}.js`;
-  const target = path.join(root, targetName);
-  const placeholder = "export const tournamentConfig = Object.freeze({ webhookUrl: '' });\n";
-  const webhook = 'https://discord.com/api/webhooks/123456789012345678/test-token_abc';
-
-  await writeFile(target, placeholder, 'utf8');
-  try {
-    execFileSync(process.execPath, [script, targetName], {
-      cwd: root,
-      env: { ...process.env, DISCORD_TOURNAMENT_WEBHOOK: webhook },
-      stdio: 'pipe',
-    });
-    const injected = await readFile(target, 'utf8');
-    assert.ok(injected.includes(`webhookUrl: '${webhook}'`));
-
-    // An invalid value fails the script and leaves the target untouched.
-    await writeFile(target, placeholder, 'utf8');
-    assert.throws(() => {
-      execFileSync(process.execPath, [script, targetName], {
-        cwd: root,
-        env: { ...process.env, DISCORD_TOURNAMENT_WEBHOOK: 'https://evil.example/hook' },
-        stdio: 'pipe',
-      });
-    });
-    assert.equal(await readFile(target, 'utf8'), placeholder);
-  } finally {
-    await rm(target, { force: true });
-  }
 });

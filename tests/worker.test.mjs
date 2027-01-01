@@ -1,17 +1,25 @@
-// Unit tests for the Cloudflare Worker AI chat-review helper (worker/index.js).
-// Network calls (Identity Toolkit, Firestore REST, Gemini) are mocked with a
-// fake global fetch; no real project, token or API key is needed.
+// Unit tests for the Cloudflare Worker (worker/index.js): AI chat review and
+// tournament registration. Network calls (Identity Toolkit, Firestore REST,
+// Gemini, Discord webhook) are mocked with a fake global fetch; no real
+// project, token, webhook or API key is needed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { cleanMessages, normalizeReview, checkRateLimit } from '../worker/index.js';
+import worker, {
+  cleanMessages,
+  normalizeReview,
+  checkRateLimit,
+  checkTournamentRateLimit,
+} from '../worker/index.js';
 
 const ORIGIN = 'https://yousefmagdy51.github.io';
 const WORKER_URL = 'https://ylh-ai.example.workers.dev';
+const TOURNAMENT_WEBHOOK = 'https://discord.com/api/webhooks/123456789012345678/test-token_abc';
 const ENV = {
   FIREBASE_PROJECT_ID: 'yousef-live-hub',
   FIREBASE_API_KEY: 'public-web-api-key',
   GEMINI_API_KEY: 'test-gemini-key',
   GEMINI_MODEL: 'gemini-3.5-flash-lite',
+  DISCORD_TOURNAMENT_WEBHOOK: TOURNAMENT_WEBHOOK,
   ALLOWED_ORIGINS: `${ORIGIN},http://127.0.0.1:4173`,
 };
 
@@ -38,6 +46,21 @@ function reviewRequest(body, token = 'valid-token') {
   });
 }
 
+let ipCounter = 0;
+function tournamentRequest(
+  body,
+  { token = 'valid-token', origin = ORIGIN, ip = `203.0.113.${++ipCounter}` } = {},
+) {
+  const headers = { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip };
+  if (origin) headers.Origin = origin;
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return makeRequest('/tournament', {
+    method: 'POST',
+    headers,
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+}
+
 function firestoreAdminDoc(fields) {
   return json({ name: 'projects/yousef-live-hub/databases/(default)/documents/admins/x', fields });
 }
@@ -54,7 +77,13 @@ let uidCounter = 0;
 // permission strings, or 'missing' (404). Each call gets a fresh uid by default
 // so the per-admin rate limit does not leak between tests.
 async function withMockFetch(
-  { uid = `admin-${++uidCounter}`, admin = 'owner', gemini, geminiStatus = 200 } = {},
+  {
+    uid = `admin-${++uidCounter}`,
+    admin = 'owner',
+    gemini,
+    geminiStatus = 200,
+    discordStatus = 204,
+  } = {},
   run,
 ) {
   const originalFetch = globalThis.fetch;
@@ -79,6 +108,9 @@ async function withMockFetch(
         return json({ error: { message: 'mock error' } }, geminiStatus);
       }
       return geminiReply(gemini || { summary: 'الشات تمام.', flags: [] });
+    }
+    if (href === TOURNAMENT_WEBHOOK) {
+      return new Response(null, { status: discordStatus });
     }
     throw new Error(`Unexpected fetch: ${href}`);
   };
@@ -353,4 +385,154 @@ test('rate limit allows six reviews per admin per minute', () => {
   for (let i = 0; i < 6; i += 1) assert.equal(checkRateLimit(uid, now + i), true);
   assert.equal(checkRateLimit(uid, now + 7), false);
   assert.equal(checkRateLimit(uid, now + 60_000), true);
+});
+
+test('tournament registration forwards only the validated fields to the Discord webhook secret', async () => {
+  await withMockFetch({ uid: 'player-1' }, async (calls) => {
+    const res = await worker.fetch(
+      tournamentRequest(
+        {
+          playerName: '  يوسف   أحمد  ',
+          gameId: '  PUBG-778899 ',
+          whatsapp: '+20 101 234 5678',
+          email: 'private@example.com',
+        },
+        { ip: '198.51.100.1' },
+      ),
+      ENV,
+    );
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('Access-Control-Allow-Origin'), ORIGIN);
+    assert.deepEqual(await res.json(), { ok: true });
+
+    const discordCall = calls.find((call) => call.url === TOURNAMENT_WEBHOOK);
+    assert.ok(discordCall);
+    assert.equal(discordCall.init.method, 'POST');
+    assert.equal(discordCall.init.headers['Content-Type'], 'application/json');
+    const body = JSON.parse(discordCall.init.body);
+    assert.equal(body.allowed_mentions.parse.length, 0);
+    assert.equal(body.embeds.length, 1);
+    assert.deepEqual(body.embeds[0].fields, [
+      { name: 'اسم اللاعب', value: 'يوسف أحمد', inline: false },
+      { name: 'الـ ID', value: 'PUBG-778899', inline: true },
+      { name: 'واتساب', value: '+201012345678', inline: true },
+    ]);
+    assert.equal(discordCall.init.body.includes('private@example.com'), false);
+    assert.equal(discordCall.init.body.includes('valid-token'), false);
+    assert.equal(calls.some((call) => call.url.includes('firestore.googleapis.com')), false);
+  });
+});
+
+test('tournament endpoint rejects missing origin, bad auth, invalid fields and oversized bodies', async () => {
+  const validBody = { playerName: 'يوسف أحمد', gameId: 'PUBG-778899', whatsapp: '01012345678' };
+  await withMockFetch({ uid: 'player-reject' }, async (calls) => {
+    const noOrigin = await worker.fetch(
+      tournamentRequest(validBody, { origin: '', ip: '198.51.100.2' }),
+      ENV,
+    );
+    assert.equal(noOrigin.status, 403);
+    assert.equal((await noOrigin.json()).error, 'forbidden_origin');
+
+    const badOrigin = await worker.fetch(
+      tournamentRequest(validBody, { origin: 'https://evil.example', ip: '198.51.100.3' }),
+      ENV,
+    );
+    assert.equal(badOrigin.status, 403);
+    assert.equal(badOrigin.headers.get('Access-Control-Allow-Origin'), null);
+
+    const noAuth = await worker.fetch(
+      tournamentRequest(validBody, { token: '', ip: '198.51.100.4' }),
+      ENV,
+    );
+    assert.equal(noAuth.status, 401);
+    assert.equal((await noAuth.json()).error, 'unauthorized');
+
+    const wrongToken = await worker.fetch(
+      tournamentRequest(validBody, { token: 'wrong-token', ip: '198.51.100.5' }),
+      ENV,
+    );
+    assert.equal(wrongToken.status, 401);
+
+    const invalid = await worker.fetch(
+      tournamentRequest({ playerName: 'x', gameId: '', whatsapp: 'abc' }, { ip: '198.51.100.6' }),
+      ENV,
+    );
+    assert.equal(invalid.status, 400);
+    assert.equal((await invalid.json()).error, 'invalid_registration');
+
+    const badJson = await worker.fetch(
+      tournamentRequest('not json', { ip: '198.51.100.7' }),
+      ENV,
+    );
+    assert.equal(badJson.status, 400);
+    assert.equal((await badJson.json()).error, 'invalid_json');
+
+    const tooLarge = await worker.fetch(
+      tournamentRequest({ ...validBody, padding: 'x'.repeat(5000) }, { ip: '198.51.100.8' }),
+      ENV,
+    );
+    assert.equal(tooLarge.status, 413);
+    assert.equal((await tooLarge.json()).error, 'too_large');
+
+    assert.equal(calls.filter((call) => call.url === TOURNAMENT_WEBHOOK).length, 0);
+  });
+});
+
+test('tournament endpoint stays closed without the webhook secret and maps Discord failures', async () => {
+  const validBody = { playerName: 'يوسف أحمد', gameId: 'PUBG-778899', whatsapp: '01012345678' };
+
+  await withMockFetch({ uid: 'player-closed' }, async (calls) => {
+    const res = await worker.fetch(
+      tournamentRequest(validBody, { ip: '198.51.100.9' }),
+      { ...ENV, DISCORD_TOURNAMENT_WEBHOOK: '' },
+    );
+    assert.equal(res.status, 503);
+    assert.equal((await res.json()).error, 'tournament_closed');
+    assert.equal(calls.filter((call) => call.url === TOURNAMENT_WEBHOOK).length, 0);
+  });
+
+  await withMockFetch({ uid: 'player-rate', discordStatus: 429 }, async () => {
+    const res = await worker.fetch(
+      tournamentRequest(validBody, { ip: '198.51.100.10' }),
+      ENV,
+    );
+    assert.equal(res.status, 429);
+    assert.equal((await res.json()).error, 'rate_limited');
+  });
+
+  await withMockFetch({ uid: 'player-fail', discordStatus: 500 }, async () => {
+    const res = await worker.fetch(
+      tournamentRequest(validBody, { ip: '198.51.100.11' }),
+      ENV,
+    );
+    assert.equal(res.status, 502);
+    assert.equal((await res.json()).error, 'tournament_failed');
+  });
+});
+
+test('tournament endpoint rate-limits registrations per client IP and the bucket resets', async () => {
+  const validBody = { playerName: 'يوسف أحمد', gameId: 'PUBG-778899', whatsapp: '01012345678' };
+  await withMockFetch({ uid: 'player-ip-limit' }, async (calls) => {
+    for (let i = 0; i < 10; i += 1) {
+      const res = await worker.fetch(
+        tournamentRequest(validBody, { ip: '198.51.100.12' }),
+        ENV,
+      );
+      assert.equal(res.status, 200);
+    }
+    const limited = await worker.fetch(
+      tournamentRequest(validBody, { ip: '198.51.100.12' }),
+      ENV,
+    );
+    assert.equal(limited.status, 429);
+    assert.equal((await limited.json()).error, 'rate_limited');
+    assert.equal(limited.headers.get('Retry-After'), '600');
+    assert.equal(calls.filter((call) => call.url === TOURNAMENT_WEBHOOK).length, 10);
+  });
+
+  const key = `ip-${Date.now()}`;
+  const now = 1_900_000_000_000;
+  for (let i = 0; i < 10; i += 1) assert.equal(checkTournamentRateLimit(key, now + i), true);
+  assert.equal(checkTournamentRateLimit(key, now + 11), false);
+  assert.equal(checkTournamentRateLimit(key, now + 10 * 60_000), true);
 });

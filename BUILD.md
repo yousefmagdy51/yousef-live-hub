@@ -2,13 +2,15 @@
 
 خطوات تشغيل ونشر **Yousef Live Hub** بتكلفة صفر جنيه على الخطط المجانية.
 
+> **جديد في 2.8.3 (حماية الكود + نقل Webhook البطولات للـ Worker):** الموقع المنشور على GitHub Pages بقى بيتبني بأمر `npm run build:web` (`scripts/build-web.mjs`) اللي بينسخ **ملفات التشغيل فقط** إلى `dist/` (بدون اختبارات/سكربتات/Worker/مستندات/package files)، ويصغّر CSS/JS بـ `esbuild` ويشوّش `app.js` بـ `javascript-obfuscator` مع بانر حقوق ملكية في كل ملف مُولَّد. workflow النشر بقى يرفع `./dist` فقط. `LICENSE` جديد بترخيص ملكية خاصة (جميع الحقوق محفوظة © 2026-2027 يوسف مجدي)، وشروط الاستخدام اتحدثت لقسم «الملكية الفكرية». **تسجيل البطولات:** المتصفح مابقاش يكلم Discord Webhook مباشرة؛ بيبعت `{ playerName, gameId, whatsapp }` فقط + توكن Firebase إلى `POST /tournament` على Cloudflare Worker (`https://ylh-ai.yousefmagdy51.workers.dev/tournament`)، والـ Worker بيتحقق من التوكن والبيانات ويعمل rate limit لكل IP ويرسل الـ Embed للـ Webhook المحفوظ في سر `DISCORD_TOURNAMENT_WEBHOOK` على الـ Worker. **مهم:** الـ Webhook القديم كان ظاهر في نسخة النشر العامة قبل 2.8.3 — لازم يتعمل له Regenerate من ديسكورد ويتحدّث سر الـ Worker. التفاصيل في [worker/README.md](worker/README.md) و[DECISIONS.md](DECISIONS.md).
+
 ## الحالة الحالية (الإصدار 2.4.1 — منشور ويعمل)
 
 > **جديد (بدون تغيير في الواجهة): إشعارات اللايف على ديسكورد عبر بوت ريكس** — سكربت الفحص الدوري `scripts/check-live.mjs` (workflow **Check Live Status** كل 5 دقايق) بقى يبعت رسالة Embed منسّقة من بوت **ريكس** في روم ديسكورد لما أي قناة تبدأ لايف: إما بالفحص التلقائي (Twitch/Kick)، أو بزر «تشغيل شغال يدوي» في لوحة التحكم (يوتيوب/TikTok). الرسالة فيها اسم القناة والمنصة ورابط البث، مع منشن رول اختياري. التنبيه بيتبعت مرة واحدة لكل لايف (الحالة محفوظة في `live-notify-state.json`)، ولو الإرسال فشل بيتعاد تلقائيًا في الفحص اللي بعده. الإعداد من GitHub Secrets: `DISCORD_BOT_TOKEN` و`DISCORD_LIVE_CHANNEL_ID` و`DISCORD_LIVE_ROLE_ID` (اختياري) — راجع [القسم 6-أ](#6-أ-إنشاء-بوت-ريكس-وتسجيله-مرة-واحدة).
 
 > **جديد في 2.4.1 (إصلاح خصوصية):** اتشال **بريد الحساب** تمامًا من رسالة تسجيل البطولات على ديسكورد ومن الفورم؛ الرسالة بقت فيها اسم اللاعب والـ ID ورقم الواتساب فقط، والفورم مكتوب فيه صراحة إن الإيميل مش بيتبعت. اتحدّثت سياسة الخصوصية والشروط (الإصدار 2.3) والاختبارات (اختبارات تمنع رجوع الإيميل للرسالة). الإصدار `2.4.1` في كل الأغلفة، و`CACHE_VERSION = 'v2.4.1'`.
 
-> **جديد في 2.4:** قسم **تسجيل البطولات** للمستخدمين المسجّلين دخول فقط: زر انضمام لسيرفر **JOE** على ديسكورد (`https://discord.gg/KwyqKfuC6M`) + فورم (اسم اللاعب + ID اللعبة + رقم الواتساب) بيتحقق من البيانات ويبعتها تلقائيًا كرسالة Embed لروم «بطولات» على ديسكورد عبر Webhook. رابط الـ Webhook مش موجود في المستودع العام: بيتحقن وقت النشر على GitHub Pages من السر `DISCORD_TOURNAMENT_WEBHOOK` (workflow جديد `.github/workflows/deploy-pages.yml`)، ووقت البناء الأصلي من متغير البيئة `DISCORD_TOURNAMENT_WEBHOOK` أو الملف المحلي `.tournament-webhook` (مستثنى من Git). لو الـ Webhook مش متوفر، الفورم بيظهر مقفول برسالة واضحة وباقي التطبيق يشتغل عادي. سياسة الخصوصية والشروط اتحدّثوا للإفصاح عن بيانات التسجيل المرسلة لديسكورد، وCSP اتوسّع لـ `https://discord.com`.
+> **جديد في 2.4 (اتحدّث في 2.8.3):** قسم **تسجيل البطولات** للمستخدمين المسجّلين دخول فقط: زر انضمام لسيرفر **JOE** على ديسكورد (`https://discord.gg/KwyqKfuC6M`) + فورم (اسم اللاعب + ID اللعبة + رقم الواتساب) بيتحقق من البيانات ويبعتها تلقائيًا كرسالة Embed لروم «بطولات» على ديسكورد. **في 2.8.3 الإرسال بقى عبر Cloudflare Worker (`POST /tournament`) والـ Webhook بقى سر `DISCORD_TOURNAMENT_WEBHOOK` على الـ Worker فقط — مش بيتحقن في الموقع ولا في `dist-native/`.** لو السر مش مضبوط على الـ Worker، الـ Worker بيرجع `503 tournament_closed` والفورم بيعرض رسالة إغلاق واضحة وباقي التطبيق يشتغل عادي. سياسة الخصوصية والشروط اتحدّثوا للإفصاح عن بيانات التسجيل المرسلة لديسكورد عبر الـ Worker، وCSP في `index.html` مابقاش محتاج `discord.com`.
 
 > **جديد في 2.3:** قناتان افتراضيتان مدمجتان في التطبيق (`default-channels.mjs`): «تيك توك 2» (`https://www.tiktok.com/@mgrim.ci9`) و«واتساب» (`https://whatsapp.com/channel/0029VbDIKA8CcW4gzBUFFx3B`). بيظهروا تلقائيًا مع قنوات Firestore في الرئيسية وصفحة الهبوط من غير أي تعديل في قاعدة البيانات أو الصلاحيات. لو الأدمن أضاف قناة من لوحة التحكم بنفس الرابط، نسخة Firestore بتحل محل الافتراضية تلقائيًا (مقارنة الرابط بتتجاهل `?query` و`#hash` والـ `/` الأخيرة). الملف الجديد مضاف لـ `APP_SHELL` في `sw.js` ولقائمة `FILES` في `scripts/build-native.mjs`.
 
@@ -24,7 +26,7 @@
 - **المستودع:** https://github.com/yousefmagdy51/yousef-live-hub (عام، وGitHub Pages منشور عبر GitHub Actions من `.github/workflows/deploy-pages.yml`).
 - **Firebase:** مشروع `yousef-live-hub` (خطة Spark) — قاعدة Firestore في `me-central1` والقواعد من `firestore.rules` منشورة، وEmail/Password وGoogle مفعّلين، والدومين `yousefmagdy51.github.io` ضمن Authorized domains.
 - **`config.js`:** مضبوط بإعدادات ويب المشروع الحقيقي.
-- **GitHub Secrets:** `FIREBASE_PROJECT_ID` و`FIREBASE_API_KEY` مضافان. `DISCORD_TOURNAMENT_WEBHOOK` مطلوب لتفعيل تسجيل البطولات (لحد ما يتضاف، فورم التسجيل بيظهر مقفول). `TWITCH_CLIENT_ID` و`TWITCH_CLIENT_SECRET` لسه ناقصين (اختياريين حاليًا لحد ما تُضاف قناة Twitch).
+- **GitHub Secrets:** `FIREBASE_PROJECT_ID` و`FIREBASE_API_KEY` مضافان. `DISCORD_TOURNAMENT_WEBHOOK` مابقاش مستخدم في GitHub Secrets من 2.8.3 — بقى **سر على Cloudflare Worker** (`wrangler secret put DISCORD_TOURNAMENT_WEBHOOK`) ولازم يتضاف (أو يتولّد Webhook جديد ويُحفظ هناك) لتفعيل تسجيل البطولات؛ من غيره الفورم بيرجع «التسجيل مغلق حاليًا». `TWITCH_CLIENT_ID` و`TWITCH_CLIENT_SECRET` لسه ناقصين (اختياريين حاليًا لحد ما تُضاف قناة Twitch).
 - **القنوات:** القنوات الثلاث (يوتيوب، تيك توك، ديسكورد) مضافة بالفعل في Firestore.
 - **حساب الأدمن:** حساب أدمن موثّق البريد ووثيقة `admins/{uid}` مضافة. كلمة المرور تُعيَّن عن طريق رابط «إعادة تعيين كلمة المرور» المرسل على بريد صاحب المشروع.
 
@@ -87,7 +89,8 @@
 ## 4. بيانات الخصوصية والشروط
 
 - [privacy.html](privacy.html) — سياسة الخصوصية (مضبوطة على اسم المسؤول **يوسف** ووسيلة التواصل **سيرفر الديسكورد الرسمي** `https://discord.gg/Z9b7CXcEC7`).
-- [terms.html](terms.html) — شروط الاستخدام (آخر تحديث 2026-12-28، الإصدار 2.1)، ومربوطة من التطبيق ومن صفحة الخصوصية.
+- [terms.html](terms.html) — شروط الاستخدام (آخر تحديث 2027-01-01، الإصدار 2.4، ومنها قسم «الملكية الفكرية»)، ومربوطة من التطبيق ومن صفحة الخصوصية.
+- [LICENSE](LICENSE) — ترخيص ملكية خاصة: جميع الحقوق محفوظة © 2026-2027 يوسف مجدي (Yousef Magdy)، وممنوع النسخ أو التعديل أو إعادة النشر أو البيع أو الهندسة العكسية بدون إذن كتابي.
 
 ده مقصود لحماية البريد الشخصي لصاحب المشروع من الظهور العلني. لو حبيت تضيف بريدًا مخصصًا للدعم مستقبلًا (Gmail منفصل مثلًا)، استبدل به أو أضفه بجانب رابط الديسكورد في `privacy.html` و`terms.html`.
 
@@ -99,21 +102,26 @@
 2. صفحات GitHub مفعّلة من **Settings → Pages**:
    - Source: **GitHub Actions** (workflow `.github/workflows/deploy-pages.yml`).
    - workflow بيشتغل مع كل push على `main` أو يدويًا من تبويب Actions.
-3. قبل رفع الملفات، الـ workflow بيحقن `DISCORD_TOURNAMENT_WEBHOOK` (لو موجود في Secrets) في نسخة النشر فقط من `tournament-config.js`، فمفيش Webhook متخزن في المستودع.
+3. قبل رفع الملفات، الـ workflow بيعمل `npm ci` ثم `npm run build:web` ويرفع محتوى `dist/` فقط — يعني ملفات التشغيل فقط بعد التصغير والتشويش، فمفيش tests ولا scripts ولا worker ولا مستندات ولا package files ولا أي Webhook على الموقع. الكود المصدري في المستودع العام للاطلاع فقط تحت [LICENSE](LICENSE).
 4. الموقع متاح على `https://yousefmagdy51.github.io/yousef-live-hub/` بعد كل push على `main`.
-5. تأكد من وجود ملف `.nojekyll` في الجذر (موجود بالفعل).
-6. لو حبيت ترجع لـ `Deploy from a branch`، لازم تحذف/تعطّل الـ workflow الأول وتضبط `Settings → Pages → Source` يدويًا (وساعتها مش هيتحقن أي Webhook).
+5. `dist/` فيه `.nojekyll` (منسوخ من الجذر). تأكد من وجود `.nojekyll` في الجذر لو ضفت ملفات تانية.
+6. لو حبيت ترجع لـ `Deploy from a branch`، لازم تحذف/تعطّل الـ workflow الأول وتضبط `Settings → Pages → Source` يدويًا (وساعتها مش هيتنشر البناء المحمي `dist/` ولا هيتشال الكود المصدري من الموقع).
 
-### إنشاء Discord Webhook وتسجيله (مرة واحدة)
+### تسجيل Discord Webhook على Cloudflare Worker (مرة واحدة)
 
 1. افتح ديسكورد (موبايل أو كمبيوتر) وسجّل دخول بحسابك اللي معاه صلاحية إدارة السيرفر **JOE**.
 2. ادخل سيرفر **JOE** → روم **«بطولات»** → اضغط على ترس الإعدادات جنب اسم الروم → **Integrations / التكاملات** → **Webhooks** → **New Webhook**.
-3. سمّيه مثلًا «تسجيل البطولات» واكتب/انسخ **Webhook URL**.
-4. ضيفه في GitHub: **Settings → Secrets and variables → Actions → New repository secret** بالاسم `DISCORD_TOURNAMENT_WEBHOOK` والقيمة رابط الـ Webhook.
-5. شغّل workflow **Deploy to GitHub Pages** يدويًا (أو اعمل push جديد) عشان الصفحة المنشورة تاخد الـ Webhook الجديد.
-6. للبناءات الأصلية محليًا: حط الرابط في ملف `.tournament-webhook` في جذر المشروع (مستثنى من Git) أو صدّره كمتغير بيئة `DISCORD_TOURNAMENT_WEBHOOK` قبل `npm run build:native` / `npm run tauri:build`.
+3. سمّيه مثلًا «تسجيل البطولات» وانسخ **Webhook URL** (متحطهوش في أي ملف داخل المستودع).
+4. من مجلد `worker/` اضبط السر على Worker `ylh-ai` (أو من لوحة Cloudflare: **Workers & Pages → ylh-ai → Settings → Variables and Secrets → Add** باسم `DISCORD_TOURNAMENT_WEBHOOK` ونوعها Secret):
+   ```powershell
+   cd worker
+   npx wrangler secret put DISCORD_TOURNAMENT_WEBHOOK
+   # الصق رابط الـ Webhook لما يطلبه
+   ```
+   لو الـ Worker لسه مش منشور من أول: `npx wrangler deploy` وبعدها ضيف السرّين `GEMINI_API_KEY` و`DISCORD_TOURNAMENT_WEBHOOK`.
+5. مش محتاج تعيد نشر الموقع بعد تغيير السر — الـ Worker بيقرأ السر الجديد فورًا. لو الـ Worker نفسه اتغير اسمه أو رابطه، حدّث `registrationEndpoint` في `tournament-config.js` (وكذلك `AI_REVIEW_ENDPOINT` في `config.js` لو اتغير) و`connect-src` في CSP داخل `index.html` ثم اعمل push.
 
-> تنبيه: رابط الـ Webhook لازم يفضل سرّي. لو اتسرّب أو اتساءل استخدامه، ارجع لديسكورد واعمل **Regenerate** للـ Webhook وحدّث السر في GitHub.
+> **تنبيه أمني مهم:** الـ Webhook القديم كان بيتحقن في `tournament-config.js` المنشور على GitHub Pages قبل 2.8.3 وكان مكشوفًا لأي حد يفتح الموقع. لازم تعمل له **Regenerate** من ديسكورد (Webhook → Edit → Regenerate URL) وتحفظ الرابط الجديد في سر الـ Worker أعلاه. متستخدمش الرابط القديم بعد كده. وممكن كذلك تحذف GitHub Secret القديم `DISCORD_TOURNAMENT_WEBHOOK` من **Settings → Secrets and variables → Actions** لأنه مابقاش مستخدم.
 
 ## 6. إعداد GitHub Secrets للفحص التلقائي
 
@@ -123,7 +131,7 @@
 | --- | --- | --- |
 | `FIREBASE_PROJECT_ID` | معرّف مشروع Firebase (`projectId`) | نعم |
 | `FIREBASE_API_KEY` | مفتاح Web API الخاص بـ Firebase (`apiKey`) | نعم |
-| `DISCORD_TOURNAMENT_WEBHOOK` | رابط Webhook روم «بطولات» في سيرفر JOE لتسجيل البطولات | لتفعيل تسجيل البطولات (بدونه الفورم مقفول) |
+| `DISCORD_TOURNAMENT_WEBHOOK` | (منقول إلى Cloudflare Worker Secret من 2.8.3) رابط Webhook روم «بطولات» في سيرفر JOE لتسجيل البطولات | لتفعيل تسجيل البطولات — يُضاف على الـ Worker مش GitHub (بدونه الـ Worker بيرجع `tournament_closed`) |
 | `TWITCH_CLIENT_ID` | Client ID من Twitch Developer Console | لفحص Twitch |
 | `TWITCH_CLIENT_SECRET` | Client Secret من Twitch Developer Console | لفحص Twitch |
 | `DISCORD_BOT_TOKEN` | توكن بوت **ريكس** من Discord Developer Portal (سرّي — متحطهوش في أي ملف) | لإشعارات اللايف على ديسكورد |
@@ -166,8 +174,12 @@
 
 ```bash
 npm ci
-npm test
-npm run test:e2e
+npm test              # اختبارات الوحدة (تشمل worker وbuild-web)
+npm run test:e2e      # Playwright على الكود المصدري
+npm run build:web     # بناء حزمة النشر المحمية في dist/
+# تشغيل نفس اختبارات e2e على الحزمة المحمية المنشورة (زي ما CI بيعمل):
+# PowerShell:  $env:SERVE_ROOT="dist"; npm run test:e2e
+# Bash:        SERVE_ROOT=dist npm run test:e2e
 ```
 
 ## 9. نشر قواعد Firestore المحدّثة (مجموعة `events`)
@@ -209,7 +221,7 @@ npm run tauri:build      # يبني تطبيق Windows (EXE/MSI) في src-tauri/
 - **Firebase Auth على الموبايل:** سجّل الدخول بالإيميل/الباسورد يشتغل مباشرة. دخول Google داخل WebView على iOS/Android قد يحتاج إضافة Capacitor plugin مثل `@capacitor-firebase/authentication` أو `@capacitor/browser` لتفادي حظر النوافذ المنبثقة (يحتاج أيضًا `google-services.json` و`GoogleService-Info.plist`).
 - **نطاقات Firebase Authorized domains:** أضف `localhost` لو مش موجود (لـ Capacitor Android) وإن لزم أضف النطاق المخصص.
 - **تحديث الأصول:** بعد أي تعديل في ملفات الويب شغّل `npm run cap:sync` قبل بناء Android/iOS، و`npm run tauri:build` لسطح المكتب. بعد أي تعديل في الهوية البصرية شغّل `npm run assets:generate` (يولّد أيضًا `assets/` و`store/` ويحدّث أيقونات Android/iOS وشاشات البداية).
-- **تسجيل البطولات في الأغلفة الأصلية:** `npm run build:native` بينسخ `tournament-config.js` و`scripts/lib/tournament.mjs` وبعدها بيحقن الـ Webhook في `dist-native/tournament-config.js` فقط من `DISCORD_TOURNAMENT_WEBHOOK` أو `.tournament-webhook`. لو الاتنين مش موجودين، الفورم بيظهر مقفول في البناء الأصلي كذلك.
+- **تسجيل البطولات في الأغلفة الأصلية:** `npm run build:native` بينسخ `tournament-config.js` و`scripts/lib/tournament.mjs` بس ومابقاش بيحقن أي Webhook؛ التطبيق الأصلي بيبعت كذلك إلى `POST /tournament` على Cloudflare Worker. علشان الطلبات من جوه WebView تعدي CORS، ضيف أصل التطبيق (`http://localhost` أو `https://localhost` لـ Capacitor Android، `capacitor://localhost` لـ iOS، و`tauri://localhost` / `http://tauri.localhost` لـ Tauri حسب المنصة) إلى `ALLOWED_ORIGINS` في `worker/wrangler.toml` ثم `npx wrangler deploy`.
 - **إصدارات التطبيقات:** الإصدار الحالي `2.4.1` في `package.json` و`src-tauri/tauri.conf.json` و`src-tauri/Cargo.toml` (و`Cargo.lock` بعد البناء) و`android/app/build.gradle` (`versionName "2.4.1"` / `versionCode 7`) و`ios/App/App.xcodeproj/project.pbxproj` (`MARKETING_VERSION = 2.4.1` / `CURRENT_PROJECT_VERSION = 7`). ارفع `CACHE_VERSION` في `sw.js` مع كل إصدار ويب جديد.
 - **التوقيع:** مثبّتات Windows الحالية غير موقّعة (تحذير SmartScreen متوقع). Android يحتاج keystore خاص بك، وiOS يحتاج فريق Apple Developer.
 
@@ -233,7 +245,8 @@ npm run tauri:build      # يبني تطبيق Windows (EXE/MSI) في src-tauri/
 - نصوص النشر واستبيانات Data Safety / App Privacy في [store/STORE_LISTING.md](store/STORE_LISTING.md).
 - القنوات الافتراضية المدمجة (2.3): «تيك توك 2» و«واتساب» تظهر تلقائيًا مع قنوات Firestore، وقناة Firestore بنفس الرابط تحل محلها تلقائيًا.
 - الصفحة الرئيسية الجديدة (2.2) مع شريط التنقل السفلي وبطاقات القنوات المطوّرة (وتظهر الديسكورد بأيقونتها ولونها البنفسجي)، مع اختبارات e2e إضافية لشريط التنقل وصلاحيات الأدمن.
-- تسجيل البطولات (2.4 ثم 2.4.1): بطاقة في الرئيسية + شاشة تسجيل للمسجّلين فقط (اسم اللاعب + ID اللعبة + واتساب) مع تحقق عربي كامل، إرسال Embed لروم «بطولات» عبر Webhook، حالات نجاح/خطأ/إغلاق، تحديث سياسة الخصوصية والشروط، وحقن الـ Webhook وقت النشر/البناء بدون تخزينه في المستودع. في 2.4.1 اتشال بريد الحساب نهائيًا من الرسالة ومن الفورم.
+- تسجيل البطولات (2.4 ثم 2.4.1 ثم 2.8.3): بطاقة في الرئيسية + شاشة تسجيل للمسجّلين فقط (اسم اللاعب + ID اللعبة + واتساب) مع تحقق عربي كامل، إرسال Embed لروم «بطولات» عبر Cloudflare Worker (`POST /tournament`) والـ Webhook سر على الـ Worker، حالات نجاح/خطأ/إغلاق، تحديث سياسة الخصوصية والشروط. في 2.4.1 اتشال بريد الحساب نهائيًا من الرسالة ومن الفورم، وفي 2.8.3 الـ Webhook اتشال من المتصفح خالص.
+- حماية الكود (2.8.3): بناء `dist/` بملفات التشغيل فقط + تصغير esbuild + تشويش `app.js` بـ javascript-obfuscator + بانر حقوق ملكية في كل ملف + `LICENSE` ملكية خاصة + نشر GitHub Pages من `dist/` فقط + اختبار e2e على حزمة `dist/` في CI.
 - اختبارات الوحدة وPlaywright (بما فيها صفحة الشروط والوضع الفاتح/الداكن وشريط التنقل والقنوات الافتراضية وتسجيل البطولات واختبارات منع تسريب الإيميل) ناجحة، وبناء Tauri 2.4.1 ينتج MSI + NSIS.
 
 ### متبقٍ (يتطلب حساب أو جهازًا من عندك)
@@ -248,7 +261,7 @@ npm run tauri:build      # يبني تطبيق Windows (EXE/MSI) في src-tauri/
 | إشعارات والتطبيق مغلق | FCM/APNs + Cloud Function تراقب حالة اللايف (غير منفذ). |
 | تفعيل إشعارات اللايف على ديسكورد (ريكس) | إضافة الأسرار `DISCORD_BOT_TOKEN` و`DISCORD_LIVE_CHANNEL_ID` (و`DISCORD_LIVE_ROLE_ID` اختياري) في GitHub — القسم 6-أ. بدونهم الإشعارات متوقفة والباقي شغال عادي. |
 | Google Sign-In داخل WebView | `@capacitor-firebase/authentication` + `google-services.json` و`GoogleService-Info.plist`؛ الإيميل/الباسورد يعمل بدونها. |
-| تفعيل تسجيل البطولات | إنشاء Webhook في روم «بطولات» بسيرفر JOE وإضافته كسر `DISCORD_TOURNAMENT_WEBHOOK` في GitHub (وكذلك `.tournament-webhook` محليًا قبل بناء الأغلفة الأصلية). |
+| تفعيل تسجيل البطولات | إعادة توليد (Regenerate) Webhook روم «بطولات» في سيرفر JOE بعد ما كان مكشوفًا قبل 2.8.3، وإضافته كسر `DISCORD_TOURNAMENT_WEBHOOK` على Cloudflare Worker (`cd worker; npx wrangler secret put DISCORD_TOURNAMENT_WEBHOOK`). |
 | بريد دعم عام | اختياري: إضافة بريد دعم بجانب رابط الديسكورد في صفحات المتاجر. |
 
 تفاصيل خطوات التوقيع والنشر لكل متجر موجودة في [store/STORE_LISTING.md](store/STORE_LISTING.md).

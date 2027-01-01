@@ -1,8 +1,10 @@
 <!doctype html>
+<!-- © 2026-2027 Yousef Magdy (يوسف مجدي) — Yousef Live Hub. All rights reserved. Proprietary software; unauthorized copying, modification or distribution is prohibited. -->
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="author" content="Yousef Magdy">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="description" content="سياسة الخصوصية لبرنامج يوسف لايف هب">
   <meta name="theme-color" content="#070b14">
@@ -19,7 +21,7 @@
 
     <article class="legal-card">
       <h1>سياسة الخصوصية</h1>
-      <p class="legal-meta">آخر تحديث: 2027-01-01 — الإصدار 2.8.2</p>
+      <p class="legal-meta">آخر تحديث: 2027-01-01 — الإصدار 2.8.3</p>
 
       <p>
         تشرح هذه الصفحة كيف يتعامل برنامج <strong>يوسف لايف هب (Yousef Live Hub)</strong>
@@ -33,7 +35,7 @@
         <li><strong>البريد الإلكتروني (Email):</strong> عند التسجيل بالإيميل وكلمة المرور أو باستخدام حساب Google.</li>
         <li><strong>معرّف الحساب (UID):</strong> رمز فريد ينشئه Firebase Authentication لإدارة جلستك وصلاحياتك.</li>
         <li><strong>تاريخ إنشاء الحساب:</strong> يُسجّل تلقائيًا بواسطة Firebase Authentication كجزء من بيانات الحساب الأساسية.</li>
-        <li><strong>بيانات تسجيل البطولات (اختيارية):</strong> لو اخترت تسجيل بياناتك في البطولة من داخل البرنامج، هتكتب <strong>اسم اللاعب</strong> و<strong>الـ ID في اللعبة</strong> و<strong>رقم الواتساب</strong>، وهتتبعت كرسالة إلى روم «بطولات» في سيرفر JOE على ديسكورد. <strong>بريد حسابك الإلكتروني لا يُرسَل</strong> مع التسجيل ولا يظهر في رسالة البطولة.</li>
+        <li><strong>بيانات تسجيل البطولات (اختيارية):</strong> لو اخترت تسجيل بياناتك في البطولة من داخل البرنامج، هتكتب <strong>اسم اللاعب</strong> و<strong>الـ ID في اللعبة</strong> و<strong>رقم الواتساب</strong>، وهتتبعت عبر وسيط <strong>Cloudflare Worker</strong> الخاص بالتطبيق كرسالة إلى روم «بطولات» في سيرفر JOE على ديسكورد. الـ Worker بيتحقق من تسجيل دخولك ويحدد عدد الطلبات ومش بيحتفظ ببيانات التسجيل. <strong>بريد حسابك الإلكتروني لا يُرسَل</strong> مع التسجيل ولا يظهر في رسالة البطولة.</li>
       </ul>
       <p>
         البرنامج لا يجمع <strong>أي رقم هاتف</strong> لإنشاء الحساب أو استخدامه، ولا يجمع أي بيانات موقع جغرافي أو أرقام متابعين.
@@ -43,7 +45,7 @@
       <h2>2. استخدام البيانات والتتبع الخارجي</h2>
       <ul>
         <li>تُستخدم بيانات حسابك فقط لتسجيل الدخول، وحفظ جلستك، وتحديد صلاحيات الوصول (عضو أو أدمن).</li>
-        <li>تُستخدم بيانات تسجيل البطولات فقط لتسجيل مشاركتك في البطولة والتواصل معك بخصوصها، وتُرسَل مباشرة من متصفحك إلى روم «بطولات» على ديسكورد.</li>
+        <li>تُستخدم بيانات تسجيل البطولات فقط لتسجيل مشاركتك في البطولة والتواصل معك بخصوصها، وتُرسَل عبر Cloudflare Worker الخاص بالتطبيق إلى روم «بطولات» على ديسكورد.</li>
         <li><strong>لا توجد أي أدوات تحليل خارجية أو إعلانات أو تتبع عبر المواقع</strong>؛ الإحصائيات تُجمَع داخليًا في Firestore فقط (انظر القسم 2.1).</li>
         <li>تبقى جلسة تسجيل الدخول محفوظة محليًا على جهازك (Local persistence) لتسهيل استخدام التطبيق، وتُمسح عند تسجيل الخروج.</li>
       </ul>
@@ -76,7 +78,7 @@
         <li><strong>قاعدة البيانات (Firestore):</strong> قائمة القنوات (الاسم والرابط والمنصة وبيانات الدعم الاختيارية زي رابط الدعم وأرقام الكاش واسم صاحب الرقم) وإعدادات دعم التطبيق في <code>appSettings/support</code> و<code>appSettings/support-2</code> (اسم الخانة ورابط الدعم وأرقام الكاش وأسماء أصحاب الأرقام) هي بيانات عامة تظهر في التطبيق للزوار وبعد تسجيل الدخول، وتُقرأ القنوات أيضًا لفحص حالة البث المباشر. أما وثيقة صلاحية الأدمن في مجموعة <code>admins</code> فلا يقرؤها إلا صاحب الحساب نفسه.</li>
         <li><strong>مزود الخدمة:</strong> تُدار المصادقة وقاعدة البيانات على خدمات Google Firebase وفقًا لشروط وسياسة خصوصية Google.</li>
         <li><strong>الذكاء الاصطناعي (اختياري وللأدمن فقط):</strong> عند ضغط أدمن على «مراجعة الشات بالـ AI» تُرسَل آخر 50 رسالة (اسم العرض والنص ومعرّف الرسالة فقط) عبر Cloudflare Worker إلى Google Gemini كما هو موضح في القسم 2.2.</li>
-        <li><strong>ديسكورد (للبطولات فقط):</strong> عند إرسال نموذج التسجيل في البطولة، تُرسَل البيانات (اسم اللاعب والـ ID ورقم الواتساب فقط، بدون بريد الحساب) إلى سيرفر JOE على ديسكورد لتظهر في روم «بطولات» المخصص للإدارة. ديسكورد خدمة خارجية تطبق عليها <a href="https://discord.com/privacy" target="_blank" rel="noopener noreferrer" dir="ltr">سياسة خصوصية ديسكورد</a>.</li>
+        <li><strong>ديسكورد (للبطولات فقط):</strong> عند إرسال نموذج التسجيل في البطولة، تُرسَل البيانات (اسم اللاعب والـ ID ورقم الواتساب فقط، بدون بريد الحساب) عبر Cloudflare Worker الخاص بالتطبيق إلى سيرفر JOE على ديسكورد لتظهر في روم «بطولات» المخصص للإدارة. Cloudflare وDiscord خدمات خارجية تطبق عليها <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer" dir="ltr">سياسة خصوصية Cloudflare</a> و<a href="https://discord.com/privacy" target="_blank" rel="noopener noreferrer" dir="ltr">سياسة خصوصية ديسكورد</a>.</li>
       </ul>
 
       <h2>4. روابط المنصات الخارجية</h2>
@@ -115,7 +117,7 @@
 
   <footer class="site-footer">
     <div class="container-wide footer-inner">
-      <span>© 2026 Yousef Live Hub</span>
+      <span>© 2026-2027 Yousef Live Hub — جميع الحقوق محفوظة</span>
       <div class="footer-links">
         <a href="privacy.html">سياسة الخصوصية</a>
         <a href="terms.html">شروط الاستخدام</a>

@@ -2,7 +2,6 @@
 // Builds the minimal static bundle used by the native shells (Capacitor/Tauri).
 // Copies only runtime files (no tests, no dev tooling) into dist-native/.
 
-import { execFileSync } from 'node:child_process';
 import { cp, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,7 +27,13 @@ const FILES = [
   '.nojekyll',
 ];
 
-const DIRS = ['icons', 'fonts', 'scripts/lib'];
+const DIRS = ['icons', 'fonts'];
+const LIBS = [
+  'scripts/lib/validate.mjs',
+  'scripts/lib/merge.mjs',
+  'scripts/lib/support.mjs',
+  'scripts/lib/tournament.mjs',
+];
 
 await rm(OUT, { recursive: true, force: true });
 await mkdir(OUT, { recursive: true });
@@ -41,14 +46,12 @@ for (const dir of DIRS) {
   await cp(path.join(ROOT, dir), path.join(OUT, dir), { recursive: true });
 }
 
-// Inject the Discord webhook into the copied bundle only, so the source file in
-// the public repository keeps its empty placeholder. Uses the
-// DISCORD_TOURNAMENT_WEBHOOK env var or a local .tournament-webhook file; with
-// neither, tournament registration stays closed in the native build.
-execFileSync(
-  process.execPath,
-  [path.join(ROOT, 'scripts', 'inject-tournament-webhook.mjs'), 'dist-native/tournament-config.js'],
-  { stdio: 'inherit' }
-);
+for (const lib of LIBS) {
+  await mkdir(path.dirname(path.join(OUT, lib)), { recursive: true });
+  await cp(path.join(ROOT, lib), path.join(OUT, lib));
+}
 
+// Tournament registration goes through the Cloudflare Worker
+// (registrationEndpoint in tournament-config.js), so no Discord webhook is
+// embedded in the native bundle.
 console.log(`Native web bundle ready at ${path.relative(ROOT, OUT)}/`);

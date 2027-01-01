@@ -24,6 +24,9 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Install dependencies
+        run: npm ci
+
       - name: Run unit tests
         run: npm test
 
@@ -46,5 +49,12 @@ jobs:
       - name: Install Playwright Chrome
         run: npx playwright install --with-deps chrome
 
-      - name: Run Playwright E2E tests
+      # E2E runs against the same protected production bundle that is uploaded
+      # to GitHub Pages (minified/obfuscated JS, runtime files only).
+      - name: Build protected web bundle
+        run: npm run build:web
+
+      - name: Run Playwright E2E tests against the production bundle
+        env:
+          SERVE_ROOT: dist
         run: npm run test:e2e

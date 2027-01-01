@@ -1,8 +1,10 @@
-# Cloudflare Worker for the optional admin AI chat review.
+# Cloudflare Worker for admin AI chat review and tournament registration.
 # Deploy from this folder:  npx wrangler deploy
-# Secret (never commit):    npx wrangler secret put GEMINI_API_KEY
-#   or add GEMINI_API_KEY under Settings -> Variables and Secrets in the
-#   Cloudflare dashboard (Workers & Pages -> ylh-ai).
+# Secrets (never commit):
+#   npx wrangler secret put GEMINI_API_KEY
+#   npx wrangler secret put DISCORD_TOURNAMENT_WEBHOOK
+#   or add them under Settings -> Variables and Secrets in the Cloudflare
+#   dashboard (Workers & Pages -> ylh-ai).
 name = "ylh-ai"
 main = "index.js"
 compatibility_date = "2026-12-01"

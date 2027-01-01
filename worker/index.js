@@ -1,8 +1,9 @@
-// Cloudflare Worker: AI moderation helper for Yousef Live Hub.
+// Cloudflare Worker: AI moderation + tournament registration helper for Yousef Live Hub.
 //
 // Endpoints (CORS restricted to the origins in ALLOWED_ORIGINS):
-//   GET  /health  -> { ok, configured }
-//   POST /review  -> { ok, reviewed, summary, flags: [{ id, category, severity, reason }] }
+//   GET  /health     -> { ok, configured }
+//   POST /review     -> { ok, reviewed, summary, flags: [{ id, category, severity, reason }] }
+//   POST /tournament -> { ok: true } (forwards one validated registration to Discord)
 //
 // POST /review requires `Authorization: Bearer <Firebase ID token>` for an
 // admin (owner or an admin with chatBan / chatDelete). The worker checks the
@@ -11,9 +12,22 @@
 // Google Gemini only when an admin presses the review button; nothing is
 // stored or logged here.
 //
-// Secret: GEMINI_API_KEY (set with `wrangler secret put GEMINI_API_KEY` or in
-// the Cloudflare dashboard). Vars: FIREBASE_PROJECT_ID, FIREBASE_API_KEY,
-// GEMINI_MODEL, ALLOWED_ORIGINS (see wrangler.toml).
+// POST /tournament requires `Authorization: Bearer <Firebase ID token>` for a
+// signed-in user, validates the three registration fields here and forwards
+// the Discord embed to the webhook stored in the DISCORD_TOURNAMENT_WEBHOOK
+// secret. The webhook never reaches the browser and requests are rate-limited
+// per client IP.
+//
+// Secrets (set with `wrangler secret put <NAME>` or in the Cloudflare dashboard):
+//   GEMINI_API_KEY, DISCORD_TOURNAMENT_WEBHOOK.
+// Vars: FIREBASE_PROJECT_ID, FIREBASE_API_KEY, GEMINI_MODEL, ALLOWED_ORIGINS
+// (see wrangler.toml).
+
+import {
+  buildRegistrationPayload,
+  isDiscordWebhookUrl,
+  validateRegistration,
+} from '../scripts/lib/tournament.mjs';
 
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const MAX_MESSAGES = 50;
@@ -29,6 +43,10 @@ const AUTH_TIMEOUT_MS = 8000;
 const GEMINI_TIMEOUT_MS = 20000;
 const RATE_LIMIT_MAX = 6;
 const RATE_LIMIT_WINDOW_MS = 60_000;
+const TOURNAMENT_RATE_LIMIT_MAX = 10;
+const TOURNAMENT_RATE_LIMIT_WINDOW_MS = 10 * 60_000;
+const MAX_TOURNAMENT_BODY_CHARS = 4096;
+const DISCORD_TIMEOUT_MS = 10000;
 const DEFAULT_ALLOWED_ORIGINS =
   'https://yousefmagdy51.github.io,http://localhost:4173,http://127.0.0.1:4173';
 
@@ -80,8 +98,10 @@ const SAFETY_SETTINGS = [
   { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_ONLY_HIGH' },
 ];
 
-// Best-effort per-isolate rate limiting (6 reviews per admin per minute).
+// Best-effort per-isolate rate limiting (6 reviews per admin per minute and
+// 10 tournament registrations per client IP every 10 minutes).
 const rateBuckets = new Map();
+const tournamentRateBuckets = new Map();
 
 function jsonResponse(body, status, headers = {}) {
   return new Response(JSON.stringify(body), {
@@ -239,20 +259,34 @@ async function checkAdminAccess(uid, idToken, env) {
   };
 }
 
-function checkRateLimit(uid, now = Date.now()) {
-  const bucket = rateBuckets.get(uid);
-  if (!bucket || now - bucket.start >= RATE_LIMIT_WINDOW_MS) {
-    rateBuckets.set(uid, { start: now, count: 1 });
-    if (rateBuckets.size > 1000) {
-      for (const [key, value] of rateBuckets) {
-        if (now - value.start >= RATE_LIMIT_WINDOW_MS) rateBuckets.delete(key);
+function checkBucket(buckets, key, max, windowMs, now) {
+  const bucket = buckets.get(key);
+  if (!bucket || now - bucket.start >= windowMs) {
+    buckets.set(key, { start: now, count: 1 });
+    if (buckets.size > 1000) {
+      for (const [entryKey, value] of buckets) {
+        if (now - value.start >= windowMs) buckets.delete(entryKey);
       }
     }
     return true;
   }
-  if (bucket.count >= RATE_LIMIT_MAX) return false;
+  if (bucket.count >= max) return false;
   bucket.count += 1;
   return true;
+}
+
+function checkRateLimit(uid, now = Date.now()) {
+  return checkBucket(rateBuckets, uid, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_MS, now);
+}
+
+function checkTournamentRateLimit(key, now = Date.now()) {
+  return checkBucket(
+    tournamentRateBuckets,
+    key,
+    TOURNAMENT_RATE_LIMIT_MAX,
+    TOURNAMENT_RATE_LIMIT_WINDOW_MS,
+    now,
+  );
 }
 
 async function callGemini(messages, env) {
@@ -408,6 +442,95 @@ async function handleReview(request, env, corsHeaders) {
   );
 }
 
+async function handleTournament(request, env, corsHeaders) {
+  // Browsers always send Origin on cross-origin POSTs; rejecting requests
+  // without it keeps simple server-side/curl abuse away from the endpoint.
+  if (!request.headers.get('Origin')) {
+    return jsonResponse({ error: 'forbidden_origin' }, 403, corsHeaders);
+  }
+
+  const authHeader = request.headers.get('Authorization') || '';
+  const tokenMatch = /^Bearer\s+(\S+)$/i.exec(authHeader);
+  if (!tokenMatch) {
+    return jsonResponse({ error: 'unauthorized' }, 401, corsHeaders);
+  }
+
+  const contentLength = Number(request.headers.get('Content-Length') || 0);
+  if (contentLength > MAX_TOURNAMENT_BODY_CHARS) {
+    return jsonResponse({ error: 'too_large' }, 413, corsHeaders);
+  }
+  let rawBody;
+  try {
+    rawBody = await request.text();
+  } catch {
+    return jsonResponse({ error: 'invalid_json' }, 400, corsHeaders);
+  }
+  if (rawBody.length > MAX_TOURNAMENT_BODY_CHARS) {
+    return jsonResponse({ error: 'too_large' }, 413, corsHeaders);
+  }
+  let body;
+  try {
+    body = JSON.parse(rawBody);
+  } catch {
+    return jsonResponse({ error: 'invalid_json' }, 400, corsHeaders);
+  }
+  const registration = validateRegistration(body || {});
+  if (!registration.valid) {
+    return jsonResponse({ error: 'invalid_registration' }, 400, corsHeaders);
+  }
+
+  const auth = await verifyFirebaseToken(tokenMatch[1], env);
+  if (auth.error === 'server_config') {
+    return jsonResponse({ error: 'server_config' }, 500, corsHeaders);
+  }
+  if (auth.error === 'auth_unavailable') {
+    return jsonResponse({ error: 'auth_unavailable' }, 503, corsHeaders);
+  }
+  if (auth.error) {
+    return jsonResponse({ error: 'unauthorized' }, 401, corsHeaders);
+  }
+
+  const clientKey = request.headers.get('CF-Connecting-IP') || auth.uid;
+  if (!checkTournamentRateLimit(clientKey)) {
+    return jsonResponse({ error: 'rate_limited' }, 429, {
+      ...corsHeaders,
+      'Retry-After': '600',
+    });
+  }
+
+  const webhook = String(env.DISCORD_TOURNAMENT_WEBHOOK || '').trim();
+  if (!isDiscordWebhookUrl(webhook)) {
+    return jsonResponse({ error: 'tournament_closed' }, 503, corsHeaders);
+  }
+
+  const payload = buildRegistrationPayload(registration.value);
+  let response;
+  try {
+    response = await fetch(webhook, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(DISCORD_TIMEOUT_MS),
+    });
+  } catch (error) {
+    const name = error && error.name;
+    if (name === 'TimeoutError' || name === 'AbortError') {
+      return jsonResponse({ error: 'discord_timeout' }, 504, corsHeaders);
+    }
+    return jsonResponse({ error: 'tournament_failed' }, 502, corsHeaders);
+  }
+  if (response.status === 429) {
+    return jsonResponse({ error: 'rate_limited' }, 429, {
+      ...corsHeaders,
+      'Retry-After': '60',
+    });
+  }
+  if (!response.ok) {
+    return jsonResponse({ error: 'tournament_failed' }, 502, corsHeaders);
+  }
+  return jsonResponse({ ok: true }, 200, corsHeaders);
+}
+
 export default {
   async fetch(request, env = {}) {
     const url = new URL(request.url);
@@ -429,8 +552,11 @@ export default {
     if (request.method === 'POST' && url.pathname === '/review') {
       return handleReview(request, env, cors.headers);
     }
+    if (request.method === 'POST' && url.pathname === '/tournament') {
+      return handleTournament(request, env, cors.headers);
+    }
     return jsonResponse({ error: 'not_found' }, 404, cors.headers);
   },
 };
 
-export { cleanMessages, normalizeReview, checkRateLimit };
+export { cleanMessages, normalizeReview, checkRateLimit, checkTournamentRateLimit };

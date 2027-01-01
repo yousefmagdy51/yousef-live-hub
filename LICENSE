@@ -1,0 +1,40 @@
+Copyright (c) 2026-2027 Yousef Magdy (يوسف مجدي). All rights reserved.
+
+Yousef Live Hub — Proprietary Software License
+
+This repository and all associated source code, object code, compiled or
+obfuscated builds, user interface designs, visual assets, icons, logos, names,
+documentation and other materials (the "Software") are the exclusive property
+of Yousef Magdy (the "Owner") and are protected by copyright and other
+intellectual property laws.
+
+No license or other right is granted to any person except as expressly
+authorized in writing by the Owner. Without the Owner's prior written
+permission, you may NOT:
+
+  1. copy, reproduce, publish, distribute, sublicense, sell, rent, lease or
+     otherwise transfer the Software or any part of it;
+  2. modify, adapt, translate, merge or create derivative works based on the
+     Software;
+  3. decompile, disassemble, reverse engineer, deobfuscate or otherwise attempt
+     to derive the source code of the Software or of any published bundle;
+  4. remove, alter or obscure any copyright, trademark or proprietary notice;
+  5. use the Software or any part of it for commercial purposes.
+
+Viewing this repository on GitHub is permitted only to the extent necessary
+for browsing hosted on GitHub under GitHub's Terms of Service. Such viewing
+does not grant any other rights, and no license is granted by publication.
+
+Bundled third-party components (for example the Cairo font under the SIL Open
+Font License, Firebase SDKs, and platform SDKs loaded at runtime) remain under
+their own respective licenses and are not claimed as the Owner's property.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+OWNER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+For licensing, commercial use, acquisition or permission requests, contact the
+Owner through the official Discord server: https://discord.gg/Z9b7CXcEC7

@@ -1,5 +1,6 @@
 // Shared helpers for the tournament registration form.
-// Pure functions used by the browser app and by the unit tests.
+// Pure functions used by the browser app, the Cloudflare Worker (server-side
+// validation + Discord embed) and the unit tests.
 
 export const TOURNAMENT_LIMITS = Object.freeze({
   playerNameMin: 2,

@@ -1,6 +1,8 @@
 // Yousef Live Hub - main client logic.
 // Handles Firebase Authentication (email/password + Google), the home page,
-// the admin dashboard, live.json polling and the PWA glue. No build step.
+// the admin dashboard, live.json polling and the PWA glue.
+// Source runs directly in dev/tests; the published GitHub Pages bundle is
+// built (minified + obfuscated) by scripts/build-web.mjs into dist/.
 
 import { firebaseConfig, FIREBASE_SDK_VERSION, LIVE_POLL_INTERVAL_MS, AI_REVIEW_ENDPOINT } from './config.js';
 import {
@@ -23,11 +25,7 @@ import {
   getChannelSupportView,
   SUPPORT_LIMITS,
 } from './scripts/lib/support.mjs';
-import {
-  isDiscordWebhookUrl,
-  validateRegistration,
-  buildRegistrationPayload,
-} from './scripts/lib/tournament.mjs';
+import { validateRegistration } from './scripts/lib/tournament.mjs';
 
 // ---------------------------------------------------------------------------
 // DOM references
@@ -1943,7 +1941,7 @@ function renderPublicLists(merged, now) {
 // ---------------------------------------------------------------------------
 
 function isTournamentOpen() {
-  return Boolean(tournamentConfig && isDiscordWebhookUrl(tournamentConfig.webhookUrl));
+  return Boolean(tournamentConfig && isSafeHttpsUrl(tournamentConfig.registrationEndpoint));
 }
 
 function syncTournamentLinks() {
@@ -2041,15 +2039,41 @@ async function handleTournamentSubmit(event) {
   setBusy(els.tournamentSubmit, true);
   try {
     // Only the three form fields are sent; the account email stays private.
-    const payload = buildRegistrationPayload(result.value);
-    const response = await fetch(tournamentConfig.webhookUrl.trim(), {
+    // The Worker validates the Firebase ID token, rate-limits the request and
+    // builds the Discord embed, so the webhook itself never reaches the browser.
+    let token = '';
+    try {
+      token = typeof backend.getIdToken === 'function' ? await backend.getIdToken() : '';
+    } catch {
+      token = '';
+    }
+    if (!token) {
+      const error = new Error('tournament_auth_required');
+      error.code = 'tournament/auth-required';
+      throw error;
+    }
+    const response = await fetch(tournamentConfig.registrationEndpoint.trim(), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(result.value),
     });
     if (!response.ok) {
+      let errorCode = '';
+      try {
+        const data = await response.json();
+        errorCode = data && typeof data.error === 'string' ? data.error : '';
+      } catch {
+        errorCode = '';
+      }
       const error = new Error('tournament_send_failed');
-      error.code = response.status === 429 ? 'tournament/rate-limited' : 'tournament/send-failed';
+      error.code =
+        response.status === 429
+          ? 'tournament/rate-limited'
+          : response.status === 401
+            ? 'tournament/auth-required'
+            : response.status === 503 && errorCode === 'tournament_closed'
+              ? 'tournament/closed'
+              : 'tournament/send-failed';
       throw error;
     }
     els.tournamentForm.reset();
@@ -2061,7 +2085,11 @@ async function handleTournamentSubmit(event) {
     const message =
       code === 'tournament/rate-limited'
         ? 'التسجيلات اتبعتت بسرعة، استنى شوية وجرب تاني.'
-        : 'مش قادر أبعت التسجيل لديسكورد دلوقتي. اتأكد من النت وجرب تاني.';
+        : code === 'tournament/closed'
+          ? 'التسجيل في البطولة مغلق حاليًا. جرّب تاني بعدين.'
+          : code === 'tournament/auth-required'
+            ? 'لازم تسجل الدخول تاني عشان نقدر نرسل التسجيل.'
+            : 'مش قادر أبعت التسجيل لديسكورد دلوقتي. اتأكد من النت وجرب تاني.';
     showFormMessage(els.tournamentMessage, message, 'error');
   } finally {
     state.tournamentBusy = false;
@@ -2952,7 +2980,7 @@ function registerServiceWorker() {
   else window.addEventListener('load', start, { once: true });
 }
 
-const APP_VERSION = '2.8.2';
+const APP_VERSION = '2.8.3';
 const APP_RELEASE_URL = 'https://github.com/yousefmagdy51/yousef-live-hub/releases/latest';
 
 function isNativeDesktop() {

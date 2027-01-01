@@ -1,8 +1,8 @@
-# Deploys the static site to GitHub Pages.
-# Injects the Discord tournament webhook from the DISCORD_TOURNAMENT_WEBHOOK
-# repository secret into the deployed copy of tournament-config.js only, so the
-# webhook never lives in the public repository. Without the secret, the site is
-# still deployed with tournament registration closed.
+# Deploys the protected production bundle to GitHub Pages.
+# `npm run build:web` copies only runtime files into dist/, minifies CSS/JS and
+# obfuscates app.js, so docs, tests, scripts, worker source and repository
+# tooling are never published on the site. The Discord tournament webhook lives
+# only in the Cloudflare Worker secret (DISCORD_TOURNAMENT_WEBHOOK).
 
 name: Deploy to GitHub Pages
 
@@ -35,10 +35,11 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Inject tournament webhook (deployed copy only)
-        env:
-          DISCORD_TOURNAMENT_WEBHOOK: ${{ secrets.DISCORD_TOURNAMENT_WEBHOOK }}
-        run: node scripts/inject-tournament-webhook.mjs tournament-config.js
+      - name: Install build dependencies
+        run: npm ci
+
+      - name: Build protected web bundle
+        run: npm run build:web
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
@@ -46,7 +47,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: '.'
+          path: './dist'
 
       - name: Deploy to GitHub Pages
         id: deployment
