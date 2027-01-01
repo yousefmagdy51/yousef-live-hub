@@ -3763,3 +3763,33 @@ html.app-bg-paused .app-bg-sheen {
 .account-danger-row .account-zone-sub {
   margin: 0;
 }
+
+/* ==========================================================================
+   Shared UI icon scale (v2.8.9)
+   Every icon in the interface is an inline SVG (static markup in
+   index.html plus the generated platform/chevron/heart icons in app.js),
+   so one shared rule shrinks all of them uniformly by 18% without touching
+   any layout: a transform scales the rendered glyph around its centre
+   while the element keeps its declared box, so buttons, cards, containers
+   and text keep their exact sizes and positions and the glyphs simply sit
+   a little smaller inside their (unchanged) containers. The few icons
+   that are not <svg> elements — the CSS-mask shield/link icons, the live
+   and feature dots, the Google "G" badge and the avatar presence dot —
+   get the same scale so nothing is left at the old size. Avatar photos,
+   the loading spinner, numbered step badges and the PWA/store icon files
+   are artwork/indicators, not UI icons, and stay as they are.
+   ========================================================================== */
+
+svg {
+  transform: scale(0.82);
+}
+
+.home-screen .live-status-line::before,
+.home-screen #channels-heading::before,
+.live-dot,
+.feature-dot,
+.live-badge::before,
+.google-g,
+.brand-mark-home::after {
+  transform: scale(0.82);
+}

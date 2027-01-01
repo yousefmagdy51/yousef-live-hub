@@ -1487,6 +1487,118 @@ test('alias name validates input and clearing it restores the original name', as
   await expect(page.locator('#alias-current-name')).toHaveText('viewer');
 });
 
+test('all UI icons render 18% smaller while their containers keep the same size', async ({ page }) => {
+  await setupApp(page, { seed: { users: [USER], channels: [YT_CHANNEL, MANUAL_TIKTOK] } });
+  await page.goto('/');
+  await expect(page.locator('#auth-screen')).toBeVisible();
+  await loginAs(page, USER);
+
+  const ICON_SCALE = 0.82;
+  const samples = await page.evaluate(() => {
+    const read = (selector) => {
+      const el = document.querySelector(selector);
+      if (!el) return null;
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return {
+        rectWidth: rect.width,
+        rectHeight: rect.height,
+        // SVG elements have no offsetWidth in Chrome; the computed used
+        // size is the declared (pre-transform) layout box.
+        offsetWidth: Number.parseFloat(style.width) || 0,
+        offsetHeight: Number.parseFloat(style.height) || 0,
+        transform: style.transform,
+      };
+    };
+    const selectors = [
+      '#share-open-btn svg',
+      '#install-open-btn svg',
+      '#notify-btn svg',
+      '#refresh-live-btn svg',
+      '#home-screen .home-theme-btn svg.icon-sun',
+      '#tournament-card .tournament-card-icon svg',
+      '#channels-list .platform-icon svg',
+      '#channels-list .card-watermark svg',
+      '#channels-list .card-chevron svg',
+      '#bottom-nav-chat svg',
+      '#bottom-nav-home svg',
+      '#bottom-nav-account svg',
+    ];
+    const icons = {};
+    for (const selector of selectors) icons[selector] = read(selector);
+
+    const containers = {};
+    for (const selector of [
+      '#notify-btn',
+      '#refresh-live-btn',
+      '#tournament-card .tournament-card-icon',
+      '#channels-list .platform-icon',
+      '.bottom-nav-icon',
+      '#support-card .support-card-icon',
+    ]) {
+      const el = document.querySelector(selector);
+      containers[selector] = el
+        ? { width: el.offsetWidth, height: el.offsetHeight, fontSize: getComputedStyle(el).fontSize }
+        : null;
+    }
+
+    const pseudoTransform = (selector, pseudo) => {
+      const el = document.querySelector(selector);
+      return el ? getComputedStyle(el, pseudo).transform : null;
+    };
+
+    return {
+      icons,
+      containers,
+      pseudos: {
+        channelsHeading: pseudoTransform('#channels-heading', '::before'),
+        liveStatusLine: pseudoTransform('#live-status-line', '::before'),
+      },
+      dots: {
+        liveDot: getComputedStyle(document.querySelector('#live-section .live-dot') || document.querySelector('.eyebrow .live-dot')).transform,
+        googleG: read('.google-g')?.transform ?? null,
+      },
+      channelNameFontSize: getComputedStyle(document.querySelector('#channels-list .channel-name')).fontSize,
+    };
+  });
+
+  const scaleOf = (transform) => {
+    const matrix = String(transform || '').match(/matrix\(([^)]+)\)/);
+    return matrix ? Number.parseFloat(matrix[1].split(',')[0]) : NaN;
+  };
+
+  for (const [selector, info] of Object.entries(samples.icons)) {
+    expect(info, selector).not.toBeNull();
+    // The hidden install button has a zero box on this viewport; skip its svg.
+    if (selector === '#install-open-btn svg' && info.offsetWidth === 0) continue;
+    expect(scaleOf(info.transform), selector).toBeCloseTo(ICON_SCALE, 2);
+    // The card watermark wrapper is rotated -12deg, so its axis-aligned
+    // bounding rect is larger than the scaled side; the transform above is
+    // the meaningful check for that one.
+    if (selector.includes('card-watermark')) continue;
+    expect(info.rectWidth / info.offsetWidth, selector).toBeCloseTo(ICON_SCALE, 1);
+    expect(info.rectHeight / info.offsetHeight, selector).toBeCloseTo(ICON_SCALE, 1);
+  }
+
+  // Non-SVG icons (CSS mask glyphs and dots) get the same scale.
+  expect(scaleOf(samples.pseudos.channelsHeading)).toBeCloseTo(ICON_SCALE, 2);
+  expect(scaleOf(samples.pseudos.liveStatusLine)).toBeCloseTo(ICON_SCALE, 2);
+  expect(scaleOf(samples.dots.liveDot)).toBeCloseTo(ICON_SCALE, 2);
+
+  // Containers, buttons and text keep their exact declared sizes.
+  expect(samples.containers['#notify-btn'].height).toBe(46);
+  expect(samples.containers['#refresh-live-btn'].height).toBe(46);
+  expect(samples.containers['#tournament-card .tournament-card-icon']).toEqual({
+    width: 48,
+    height: 48,
+    fontSize: samples.containers['#tournament-card .tournament-card-icon'].fontSize,
+  });
+  expect(samples.containers['#channels-list .platform-icon'].width).toBe(46);
+  expect(samples.containers['#channels-list .platform-icon'].height).toBe(46);
+  expect(samples.containers['.bottom-nav-icon'].width).toBe(48);
+  expect(samples.channelNameFontSize).toBe('16.96px');
+});
+
 test('live notifications can be enabled after browser permission is granted', async ({ page }) => {
   await page.addInitScript(() => {
     window.Notification = class FakeNotification {
