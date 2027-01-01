@@ -20,6 +20,20 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- Animated promotional background: decorative fixed layer behind the whole app -->
+  <div id="app-bg" class="app-bg" aria-hidden="true">
+    <div class="app-bg-image"></div>
+    <div class="app-bg-aurora app-bg-aurora-1"></div>
+    <div class="app-bg-aurora app-bg-aurora-2"></div>
+    <div class="app-bg-aurora app-bg-aurora-3"></div>
+    <div class="app-bg-overlay"></div>
+    <div class="app-bg-beam app-bg-beam-1"></div>
+    <div class="app-bg-beam app-bg-beam-2"></div>
+    <div class="app-bg-beam app-bg-beam-3"></div>
+    <div class="app-bg-sheen"></div>
+    <canvas id="app-bg-canvas" class="app-bg-canvas"></canvas>
+  </div>
+
   <a class="skip-link" href="#main-content">تخطَّ إلى المحتوى</a>
 
   <!-- Offline banner is shown whenever the browser reports no network -->

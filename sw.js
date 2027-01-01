@@ -3,7 +3,7 @@
 // requests (those are cross-origin and bypass the worker entirely).
 // Bump CACHE_VERSION when releasing a new app shell.
 
-const CACHE_VERSION = 'v2.8.6';
+const CACHE_VERSION = 'v2.8.7';
 const CACHE_PREFIX = 'ylh-static-';
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
 
@@ -31,6 +31,7 @@ const APP_SHELL = [
   './icons/apple-touch-icon.png',
   './fonts/cairo-arabic.woff2',
   './fonts/cairo-latin.woff2',
+  './bg/promo-bg.webp',
 ];
 
 self.addEventListener('install', (event) => {

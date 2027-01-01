@@ -3361,3 +3361,304 @@ body.has-support-modal { overflow: hidden; }
   line-height: 1.7;
 }
 .support-dialog .form-message { margin-top: 0.7rem; }
+
+/* ==========================================================================
+   Animated promotional background (v2.8.7)
+   Decorative fixed layer behind every screen (#app-bg in index.html).
+   Purely visual: it never intercepts input, sits behind the app content
+   (z-index: -1) and freezes to a still image when the user prefers reduced
+   motion or Save-Data is enabled.
+   ========================================================================== */
+
+.app-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  background: #040a18;
+  contain: layout paint;
+  /* Promote the whole backdrop to its own compositor layer. */
+  transform: translateZ(0);
+}
+
+/* Promo artwork: slow breathing drift so the edges never sit still. */
+
+.app-bg-image {
+  position: absolute;
+  inset: -6%;
+  background-image: url('bg/promo-bg.webp');
+  background-repeat: no-repeat;
+  background-size: cover;
+  background-position: center 42%;
+  opacity: 0.72;
+  transform: translate3d(0, 0, 0) scale(1.03);
+  animation: app-bg-drift 34s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@keyframes app-bg-drift {
+  0% { transform: translate3d(-1.4%, 0.9%, 0) scale(1.03); }
+  50% { transform: translate3d(0.4%, -0.5%, 0) scale(1.07); }
+  100% { transform: translate3d(1.5%, 1%, 0) scale(1.04); }
+}
+
+/* Soft neon colour clouds (pure radial gradients, no blur filter). */
+
+.app-bg-aurora {
+  position: absolute;
+  border-radius: 50%;
+  opacity: 0.55;
+  will-change: transform;
+}
+
+.app-bg-aurora-1 {
+  top: -26vmax;
+  left: -18vmax;
+  width: 66vmax;
+  height: 66vmax;
+  background: radial-gradient(circle, rgba(34, 211, 238, 0.4) 0%, rgba(34, 211, 238, 0.14) 38%, rgba(34, 211, 238, 0) 70%);
+  animation: app-bg-aurora-1 26s ease-in-out infinite alternate;
+}
+
+.app-bg-aurora-2 {
+  right: -22vmax;
+  bottom: -30vmax;
+  width: 74vmax;
+  height: 74vmax;
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.42) 0%, rgba(139, 92, 246, 0.16) 40%, rgba(139, 92, 246, 0) 72%);
+  animation: app-bg-aurora-2 31s ease-in-out infinite alternate;
+}
+
+.app-bg-aurora-3 {
+  top: 28%;
+  left: 24%;
+  width: 52vmax;
+  height: 52vmax;
+  background: radial-gradient(circle, rgba(255, 77, 109, 0.22) 0%, rgba(236, 72, 153, 0.1) 42%, rgba(236, 72, 153, 0) 72%);
+  animation: app-bg-aurora-3 37s ease-in-out infinite alternate;
+}
+
+@keyframes app-bg-aurora-1 {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(9vw, 6vh, 0) scale(1.12); }
+  100% { transform: translate3d(3vw, 12vh, 0) scale(0.94); }
+}
+
+@keyframes app-bg-aurora-2 {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-8vw, -7vh, 0) scale(1.1); }
+  100% { transform: translate3d(-2vw, -12vh, 0) scale(0.95); }
+}
+
+@keyframes app-bg-aurora-3 {
+  0% { transform: translate3d(-6vw, 0, 0) scale(0.96); }
+  50% { transform: translate3d(7vw, -8vh, 0) scale(1.1); }
+  100% { transform: translate3d(-2vw, 6vh, 0) scale(1); }
+}
+
+/* Dark readability scrim above the artwork and colour clouds. */
+
+.app-bg-overlay {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(120% 80% at 50% 20%, rgba(4, 10, 22, 0.18) 0%, rgba(4, 10, 22, 0.46) 55%, rgba(3, 7, 16, 0.78) 100%),
+    linear-gradient(180deg, rgba(3, 8, 18, 0.66) 0%, rgba(3, 8, 18, 0.46) 34%, rgba(3, 8, 18, 0.72) 100%);
+}
+
+/* Thin glowing light beams sweeping diagonally across the screen. */
+
+.app-bg-beam {
+  position: absolute;
+  top: -30%;
+  left: var(--beam-left, 30%);
+  width: var(--beam-width, 2px);
+  height: 160%;
+  border-radius: 999px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0) 0%,
+    var(--beam-color, rgba(34, 211, 238, 0.8)) 20%,
+    var(--beam-core, rgba(224, 247, 255, 0.95)) 50%,
+    var(--beam-color, rgba(34, 211, 238, 0.8)) 80%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  box-shadow:
+    0 0 12px var(--beam-glow, rgba(34, 211, 238, 0.55)),
+    0 0 34px var(--beam-glow, rgba(34, 211, 238, 0.3));
+  opacity: 0;
+  transform: translate3d(-75vw, 0, 0) rotate(var(--beam-angle, 18deg));
+  animation: app-bg-beam var(--beam-duration, 22s) linear infinite;
+  animation-delay: var(--beam-delay, 0s);
+  will-change: transform, opacity;
+}
+
+.app-bg-beam-1 {
+  --beam-left: 16%;
+  --beam-width: 2px;
+  --beam-angle: 20deg;
+  --beam-duration: 23s;
+  --beam-delay: -2s;
+  --beam-alpha: 0.62;
+}
+
+.app-bg-beam-2 {
+  --beam-left: 54%;
+  --beam-width: 3px;
+  --beam-angle: 14deg;
+  --beam-duration: 29s;
+  --beam-delay: -11s;
+  --beam-alpha: 0.5;
+  --beam-color: rgba(139, 92, 246, 0.78);
+  --beam-core: rgba(237, 233, 254, 0.92);
+  --beam-glow: rgba(139, 92, 246, 0.55);
+  animation-direction: reverse;
+}
+
+.app-bg-beam-3 {
+  --beam-left: 78%;
+  --beam-width: 2px;
+  --beam-angle: 24deg;
+  --beam-duration: 35s;
+  --beam-delay: -19s;
+  --beam-alpha: 0.5;
+  --beam-color: rgba(236, 72, 153, 0.65);
+  --beam-core: rgba(255, 228, 238, 0.9);
+  --beam-glow: rgba(236, 72, 153, 0.45);
+}
+
+@keyframes app-bg-beam {
+  0% { transform: translate3d(-75vw, 0, 0) rotate(var(--beam-angle, 18deg)); opacity: 0; }
+  10% { opacity: var(--beam-alpha, 0.55); }
+  55% { opacity: calc(var(--beam-alpha, 0.55) * 0.8); }
+  88% { opacity: var(--beam-alpha, 0.55); }
+  100% { transform: translate3d(90vw, 0, 0) rotate(var(--beam-angle, 18deg)); opacity: 0; }
+}
+
+/* Faint diagonal glass sheen sliding across the artwork. */
+
+.app-bg-sheen {
+  position: absolute;
+  top: -20%;
+  left: -65%;
+  width: 55%;
+  height: 140%;
+  background: linear-gradient(
+    100deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(125, 211, 252, 0.06) 32%,
+    rgba(186, 230, 253, 0.18) 50%,
+    rgba(167, 139, 250, 0.1) 66%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  opacity: 0;
+  transform: translate3d(0, 0, 0) skewX(-18deg);
+  animation: app-bg-sheen 24s ease-in-out infinite;
+  animation-delay: -6s;
+  will-change: transform, opacity;
+}
+
+@keyframes app-bg-sheen {
+  0%, 10% { transform: translate3d(0, 0, 0) skewX(-18deg); opacity: 0; }
+  20% { opacity: var(--sheen-peak, 1); }
+  52% { opacity: calc(var(--sheen-peak, 1) * 0.85); }
+  68%, 100% { transform: translate3d(360%, 0, 0) skewX(-18deg); opacity: 0; }
+}
+
+/* Lightweight canvas with drifting glow particles (drawn from JS). */
+
+.app-bg-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Screens that used to paint an opaque background now let the animated
+   backdrop show through; their glass surfaces keep content readable. */
+
+#app-bg ~ #home-screen {
+  background: transparent;
+}
+
+#app-bg ~ #home-screen::before {
+  opacity: 0.45;
+}
+
+#app-bg ~ .loading-screen {
+  background: color-mix(in srgb, var(--bg) 56%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+/* Light theme: turn the dark artwork into a soft pastel-tinted backdrop
+   behind a light scrim so dark text keeps strong contrast. */
+
+[data-theme='light'] .app-bg {
+  background: #e7effb;
+}
+
+[data-theme='light'] .app-bg-image {
+  opacity: 0.4;
+}
+
+[data-theme='light'] .app-bg-aurora {
+  opacity: 0.42;
+}
+
+[data-theme='light'] .app-bg-overlay {
+  background:
+    radial-gradient(120% 80% at 50% 20%, rgba(242, 246, 252, 0.74) 0%, rgba(242, 246, 252, 0.8) 55%, rgba(232, 241, 252, 0.9) 100%),
+    linear-gradient(180deg, rgba(242, 246, 252, 0.86) 0%, rgba(242, 246, 252, 0.74) 36%, rgba(232, 241, 252, 0.88) 100%);
+}
+
+[data-theme='light'] .app-bg-beam {
+  --beam-alpha: 0.2;
+}
+
+[data-theme='light'] .app-bg-sheen {
+  --sheen-peak: 0.45;
+}
+
+[data-theme='light'] .app-bg-canvas {
+  opacity: 0.55;
+}
+
+/* Hidden tab: pause every decorative animation. */
+
+html.app-bg-paused .app-bg-image,
+html.app-bg-paused .app-bg-aurora,
+html.app-bg-paused .app-bg-beam,
+html.app-bg-paused .app-bg-sheen {
+  animation-play-state: paused;
+}
+
+/* Reduced motion / Save-Data: still backdrop, no sweeping light. */
+
+.app-bg.is-static .app-bg-image,
+.app-bg.is-static .app-bg-aurora {
+  animation: none;
+}
+
+.app-bg.is-static .app-bg-beam,
+.app-bg.is-static .app-bg-sheen {
+  display: none;
+}
+
+/* Compact screens: favour the neon device side of the artwork, where a
+   centre crop would otherwise show mostly empty dark space. */
+
+@media (max-width: 720px) {
+  .app-bg-image {
+    background-position: 62% 38%;
+    opacity: 0.62;
+  }
+
+  [data-theme='light'] .app-bg-image {
+    opacity: 0.32;
+  }
+}

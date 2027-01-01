@@ -27,7 +27,7 @@ const FILES = [
   '.nojekyll',
 ];
 
-const DIRS = ['icons', 'fonts'];
+const DIRS = ['icons', 'fonts', 'bg'];
 const LIBS = [
   'scripts/lib/validate.mjs',
   'scripts/lib/merge.mjs',

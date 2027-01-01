@@ -40,6 +40,7 @@ test('build-web publishes only runtime files and obfuscates the main client logi
       'icons/apple-touch-icon.png',
       'fonts/cairo-arabic.woff2',
       'fonts/cairo-latin.woff2',
+      'bg/promo-bg.webp',
     ]) {
       assert.ok(files.includes(asset), `missing asset: ${asset}`);
     }

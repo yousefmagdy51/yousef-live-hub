@@ -623,6 +623,199 @@ function initTheme() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Animated promotional background
+// ---------------------------------------------------------------------------
+// Decorative fixed layer behind every screen (#app-bg in index.html): the
+// artwork drifts slowly while CSS auroras, light sweeps and glowing beams run
+// on the compositor, and a small canvas adds drifting glow particles.
+// It never intercepts input, pauses when the tab is hidden, honours
+// prefers-reduced-motion / Save-Data, and throttles to ~30fps with a capped
+// device pixel ratio to stay light on CPU, GPU and battery.
+
+function initAnimatedBackground() {
+  const root = $('app-bg');
+  const canvas = $('app-bg-canvas');
+  if (!root || !canvas || typeof canvas.getContext !== 'function') return;
+
+  const ctx = canvas.getContext('2d', { alpha: true });
+  if (!ctx) return;
+
+  const reduceQuery =
+    typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)')
+      : null;
+  const connection =
+    navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+  const saveData = Boolean(connection && connection.saveData);
+  const DPR_CAP = 1.5;
+  const FRAME_INTERVAL_MS = 34; // ambient particles look smooth at ~30fps
+  const SPRITE_SIZE = 48;
+
+  let width = 0;
+  let height = 0;
+  let particles = [];
+  let sprites = [];
+  let rafId = 0;
+  let lastTime = 0;
+  let staticOnly = false;
+  let resizeTimer = 0;
+
+  function makeGlowSprite(inner, mid, outer) {
+    const sprite = document.createElement('canvas');
+    sprite.width = SPRITE_SIZE;
+    sprite.height = SPRITE_SIZE;
+    const sctx = sprite.getContext('2d');
+    if (!sctx) return null;
+    const half = SPRITE_SIZE / 2;
+    const gradient = sctx.createRadialGradient(half, half, 0, half, half, half);
+    gradient.addColorStop(0, inner);
+    gradient.addColorStop(0.28, mid);
+    gradient.addColorStop(0.62, outer);
+    gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    sctx.fillStyle = gradient;
+    sctx.fillRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
+    return sprite;
+  }
+
+  function buildSprites() {
+    sprites = [
+      makeGlowSprite('rgba(224, 247, 255, 0.95)', 'rgba(103, 232, 249, 0.55)', 'rgba(59, 130, 246, 0.2)'),
+      makeGlowSprite('rgba(237, 233, 254, 0.95)', 'rgba(167, 139, 250, 0.5)', 'rgba(139, 92, 246, 0.2)'),
+      makeGlowSprite('rgba(255, 228, 238, 0.95)', 'rgba(251, 113, 133, 0.48)', 'rgba(225, 29, 72, 0.18)'),
+    ].filter(Boolean);
+  }
+
+  function createParticles() {
+    const area = Math.max(1, width * height);
+    const count = Math.min(44, Math.max(16, Math.round(area / 36000)));
+    particles = Array.from({ length: count }, () => {
+      const roll = Math.random();
+      return {
+        x: Math.random() * width,
+        y: Math.random() * height,
+        size: 5 + Math.random() * 9,
+        vx: (Math.random() - 0.5) * 6,
+        vy: -(3 + Math.random() * 8),
+        alpha: 0.22 + Math.random() * 0.5,
+        phase: Math.random() * Math.PI * 2,
+        twinkle: 0.5 + Math.random() * 1.1,
+        sprite: sprites[roll < 0.68 ? 0 : roll < 0.88 ? 1 : 2] || sprites[0] || null,
+      };
+    });
+  }
+
+  function draw(stepMs) {
+    if (!width || !height) return;
+    ctx.clearRect(0, 0, width, height);
+    const step = stepMs / 1000;
+    for (const particle of particles) {
+      if (step > 0) {
+        particle.x += particle.vx * step;
+        particle.y += particle.vy * step;
+        particle.phase += particle.twinkle * step;
+        if (particle.y < -20) {
+          particle.y = height + 20;
+          particle.x = Math.random() * width;
+        }
+        if (particle.x < -20) particle.x = width + 20;
+        else if (particle.x > width + 20) particle.x = -20;
+      }
+      if (!particle.sprite) continue;
+      const twinkle = 0.6 + 0.4 * Math.sin(particle.phase);
+      ctx.globalAlpha = Math.max(0, Math.min(1, particle.alpha * twinkle));
+      ctx.drawImage(
+        particle.sprite,
+        particle.x - particle.size / 2,
+        particle.y - particle.size / 2,
+        particle.size,
+        particle.size
+      );
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function measure() {
+    width = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1);
+    height = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 1);
+    const dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP);
+    canvas.width = Math.max(1, Math.round(width * dpr));
+    canvas.height = Math.max(1, Math.round(height * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    createParticles();
+    draw(0);
+  }
+
+  function frame(now) {
+    rafId = 0;
+    if (staticOnly || document.hidden) return;
+    if (!lastTime) lastTime = now;
+    const elapsed = now - lastTime;
+    if (elapsed >= FRAME_INTERVAL_MS) {
+      lastTime = now;
+      draw(Math.min(elapsed, 120));
+    }
+    rafId = window.requestAnimationFrame(frame);
+  }
+
+  function start() {
+    if (staticOnly || document.hidden) return;
+    if (rafId) return;
+    if (typeof window.requestAnimationFrame !== 'function') {
+      staticOnly = true;
+      root.classList.add('is-static');
+      return;
+    }
+    lastTime = 0;
+    rafId = window.requestAnimationFrame(frame);
+  }
+
+  function stop() {
+    if (rafId && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(rafId);
+    }
+    rafId = 0;
+  }
+
+  function syncMotion() {
+    const reduced = Boolean(reduceQuery && reduceQuery.matches);
+    staticOnly = reduced || saveData;
+    root.classList.toggle('is-static', staticOnly);
+    if (staticOnly) {
+      stop();
+      draw(0);
+    } else {
+      start();
+    }
+  }
+
+  function handleResize() {
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(() => {
+      measure();
+      if (staticOnly) draw(0);
+    }, 150);
+  }
+
+  buildSprites();
+  measure();
+  syncMotion();
+
+  window.addEventListener('resize', handleResize, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    document.documentElement.classList.toggle('app-bg-paused', document.hidden);
+    if (document.hidden) stop();
+    else syncMotion();
+  });
+  if (reduceQuery) {
+    if (typeof reduceQuery.addEventListener === 'function') {
+      reduceQuery.addEventListener('change', syncMotion);
+    } else if (typeof reduceQuery.addListener === 'function') {
+      reduceQuery.addListener(syncMotion);
+    }
+  }
+}
+
 function notificationsSupported() {
   return typeof window.Notification !== 'undefined';
 }
@@ -2999,7 +3192,7 @@ function registerServiceWorker() {
   else window.addEventListener('load', start, { once: true });
 }
 
-const APP_VERSION = '2.8.6';
+const APP_VERSION = '2.8.7';
 const APP_RELEASE_URL = 'https://github.com/yousefmagdy51/yousef-live-hub/releases/latest';
 
 function isNativeDesktop() {
@@ -4829,6 +5022,7 @@ function bindEvents() {
 
 async function init() {
   initTheme();
+  initAnimatedBackground();
   initNotifyPreference();
   bindEvents();
   syncTournamentLinks();

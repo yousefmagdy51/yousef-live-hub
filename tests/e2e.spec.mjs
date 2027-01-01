@@ -1170,6 +1170,7 @@ test('service worker serves the cached app offline and never caches live.json', 
   expect(cachedUrls.some((url) => url.endsWith('/app.js'))).toBe(true);
   expect(cachedUrls.some((url) => url.endsWith('/default-channels.mjs'))).toBe(true);
   expect(cachedUrls.some((url) => url.endsWith('/style.css'))).toBe(true);
+  expect(cachedUrls.some((url) => url.endsWith('/bg/promo-bg.webp'))).toBe(true);
   expect(cachedUrls.some((url) => url.endsWith('/index.html') || url.endsWith(':4173/'))).toBe(true);
   expect(cachedUrls.some((url) => url.includes('live.json'))).toBe(false);
   expect(cachedUrls.some((url) => url.includes('gstatic.com') || url.includes('googleapis.com'))).toBe(false);
@@ -1267,6 +1268,114 @@ test('theme toggle switches between dark and light and persists after reload', a
   await page.reload();
   await expect(page.locator('#auth-screen')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+});
+
+test('animated promo background covers the viewport, stays behind content and never blocks input', async ({ page }) => {
+  await setupApp(page, { seed: { users: [USER], channels: [YT_CHANNEL] } });
+  await page.goto('/');
+  await expect(page.locator('#auth-screen')).toBeVisible();
+
+  const bg = page.locator('#app-bg');
+  await expect(bg).toHaveAttribute('aria-hidden', 'true');
+
+  const info = await page.evaluate(() => {
+    const root = document.getElementById('app-bg');
+    const image = root.querySelector('.app-bg-image');
+    const canvas = document.getElementById('app-bg-canvas');
+    const rect = root.getBoundingClientRect();
+    const styles = getComputedStyle(root);
+    let painted = 0;
+    const ctx = canvas.getContext('2d');
+    if (ctx && canvas.width > 0 && canvas.height > 0) {
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      for (let i = 3; i < data.length; i += 4 * 101) {
+        if (data[i] > 0) painted += 1;
+      }
+    }
+    return {
+      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      position: styles.position,
+      zIndex: styles.zIndex,
+      pointerEvents: styles.pointerEvents,
+      image: getComputedStyle(image).backgroundImage,
+      beams: root.querySelectorAll('.app-bg-beam').length,
+      auroras: root.querySelectorAll('.app-bg-aurora').length,
+      canvasCss: { width: canvas.clientWidth, height: canvas.clientHeight },
+      canvasPixels: { width: canvas.width, height: canvas.height },
+      painted,
+    };
+  });
+
+  expect(info.position).toBe('fixed');
+  expect(info.zIndex).toBe('-1');
+  expect(info.pointerEvents).toBe('none');
+  expect(info.rect).toEqual({
+    x: 0,
+    y: 0,
+    width: info.viewport.width,
+    height: info.viewport.height,
+  });
+  expect(info.image).toContain('bg/promo-bg.webp');
+  expect(info.auroras).toBe(3);
+  expect(info.beams).toBe(3);
+  expect(info.canvasCss).toEqual(info.viewport);
+  expect(info.canvasPixels.width).toBeGreaterThanOrEqual(info.viewport.width);
+  expect(info.canvasPixels.height).toBeGreaterThanOrEqual(info.viewport.height);
+  expect(info.painted).toBeGreaterThan(0);
+
+  // The fixed backdrop stays pinned while the landing page scrolls.
+  await page.evaluate(() => window.scrollTo(0, 400));
+  const scrolledTop = await bg.evaluate((el) => el.getBoundingClientRect().y);
+  expect(scrolledTop).toBe(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+
+  // The backdrop never swallows clicks on the controls drawn above it.
+  await page.locator('#landing-register-btn').click();
+  await expect(page.locator('#register-form')).toBeVisible();
+
+  // Home uses the shared backdrop instead of its own opaque background.
+  await page.locator('#tab-login').click();
+  await fillLogin(page, USER.email, USER.password);
+  await expect(page.locator('#home-screen')).toBeVisible();
+  await expect(bg).toBeVisible();
+  await expect(page.locator('#home-screen')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+
+  // Light theme keeps the backdrop but swaps the dark scrim for a light one.
+  await page.locator('#home-screen .home-theme-btn').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await expect(bg).toBeVisible();
+  const overlay = await page.locator('.app-bg-overlay').evaluate((el) => getComputedStyle(el).backgroundImage);
+  expect(overlay).toContain('rgba(242, 246, 252');
+});
+
+test.describe('animated promo background with reduced motion', () => {
+  test.use({ reducedMotion: 'reduce' });
+
+  test('the backdrop freezes to a still image and hides the sweeping beams', async ({ page }) => {
+    await setupApp(page, { seed: { users: [USER], channels: [YT_CHANNEL] } });
+    await page.goto('/');
+    await expect(page.locator('#auth-screen')).toBeVisible();
+    await expect(page.locator('#app-bg')).toHaveClass(/is-static/);
+
+    const still = await page.evaluate(() => {
+      const root = document.getElementById('app-bg');
+      const canvas = document.getElementById('app-bg-canvas');
+      return {
+        imageAnimation: getComputedStyle(root.querySelector('.app-bg-image')).animationName,
+        auroraAnimation: getComputedStyle(root.querySelector('.app-bg-aurora')).animationName,
+        beamDisplay: getComputedStyle(root.querySelector('.app-bg-beam')).display,
+        sheenDisplay: getComputedStyle(root.querySelector('.app-bg-sheen')).display,
+        canvasWidth: canvas.width,
+      };
+    });
+
+    expect(still.imageAnimation).toBe('none');
+    expect(still.auroraAnimation).toBe('none');
+    expect(still.beamDisplay).toBe('none');
+    expect(still.sheenDisplay).toBe('none');
+    expect(still.canvasWidth).toBeGreaterThan(0);
+  });
 });
 
 test('live notifications can be enabled after browser permission is granted', async ({ page }) => {

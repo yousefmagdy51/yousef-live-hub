@@ -49,7 +49,7 @@ const CLASSIC_SCRIPTS = ['sw.js', 'theme-init.js'];
 const MAIN_SCRIPT = 'app.js';
 
 // Runtime directories copied recursively.
-const RUNTIME_DIRS = ['icons', 'fonts'];
+const RUNTIME_DIRS = ['icons', 'fonts', 'bg'];
 
 // Copyright banner prepended to every generated JS/CSS file in the bundle.
 export const COPYRIGHT_BANNER =
