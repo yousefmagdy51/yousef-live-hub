@@ -680,7 +680,7 @@ function initNotifyPreference() {
 }
 
 function showLiveNotification(item) {
-  const name = item.channel.name || 'قناة';
+  const name = channelDisplayName(item.channel) || 'قناة';
   const title = `${name} طلعت لايف دلوقتي!`;
   const options = {
     body: 'اضغط عشان تفتح البث المباشر',
@@ -1771,7 +1771,7 @@ function buildChannelCard(item) {
 
   const name = document.createElement('span');
   name.className = 'channel-name';
-  name.textContent = channel.name || '';
+  name.textContent = channelDisplayName(channel);
 
   const cta = document.createElement('span');
   cta.className = 'card-cta';
@@ -1819,6 +1819,24 @@ function normalizeChannelUrl(raw) {
   } catch {
     return text.toLowerCase().replace(/[?#].*$/, '').replace(/\/+$/, '');
   }
+}
+
+// Real channel/page names shown on channel cards and live notifications, just
+// like the Facebook card already shows "Ci9.Joe". The shipped Firestore
+// channels are still stored under their generic platform labels, so they are
+// mapped by URL while that generic name is unchanged. Renaming a channel from
+// the admin panel (any name other than the generic one) always wins.
+const CANONICAL_CHANNEL_NAMES = Object.freeze({
+  'www.youtube.com/@ci9.esports': { generic: 'يوتيوب', display: 'Ci9 • joe' },
+  'www.tiktok.com/@ci9.joe': { generic: 'تيك توك', display: 'Ci9. joe' },
+  'discord.gg/z9b7cxcec7': { generic: 'ديسكورد', display: 'MOGREM' },
+});
+
+function channelDisplayName(channel) {
+  const stored = String((channel && channel.name) || '');
+  const canonical = CANONICAL_CHANNEL_NAMES[normalizeChannelUrl(channel && channel.url)];
+  if (canonical && stored.trim() === canonical.generic) return canonical.display;
+  return stored;
 }
 
 // Built-in channels that are not overridden by a Firestore channel yet.
@@ -2980,7 +2998,7 @@ function registerServiceWorker() {
   else window.addEventListener('load', start, { once: true });
 }
 
-const APP_VERSION = '2.8.3';
+const APP_VERSION = '2.8.4';
 const APP_RELEASE_URL = 'https://github.com/yousefmagdy51/yousef-live-hub/releases/latest';
 
 function isNativeDesktop() {

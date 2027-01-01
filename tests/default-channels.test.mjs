@@ -19,11 +19,13 @@ test('built-in channels are valid channel payloads', () => {
   }
 });
 
-test('built-in channels point to the second TikTok account and the WhatsApp channel', () => {
+test('built-in channels point to the second TikTok account and the WhatsApp channel with their real names', () => {
   const [tiktok, whatsapp] = DEFAULT_CHANNELS;
+  assert.equal(tiktok.name, 'Ci9・MGRIM');
   assert.equal(tiktok.platform, 'tiktok');
   assert.equal(tiktok.url, 'https://www.tiktok.com/@mgrim.ci9');
   assert.equal(tiktok.order, 30);
+  assert.equal(whatsapp.name, 'Ci9٠joe and Ci9٠mogrem');
   assert.equal(whatsapp.platform, 'other');
   assert.equal(whatsapp.url, 'https://whatsapp.com/channel/0029VbDIKA8CcW4gzBUFFx3B');
   assert.equal(whatsapp.order, 40);

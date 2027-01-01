@@ -377,9 +377,9 @@ test('a second TikTok channel and a WhatsApp link are supported alongside existi
 });
 
 test('built-in TikTok and WhatsApp channels ship with the app and merge with Firestore channels', async ({ page }) => {
-  const BUILTIN_TIKTOK = { name: 'تيك توك 2', url: 'https://www.tiktok.com/@mgrim.ci9' };
+  const BUILTIN_TIKTOK = { name: 'Ci9・MGRIM', url: 'https://www.tiktok.com/@mgrim.ci9' };
   const BUILTIN_WHATSAPP = {
-    name: 'واتساب',
+    name: 'Ci9٠joe and Ci9٠mogrem',
     url: 'https://whatsapp.com/channel/0029VbDIKA8CcW4gzBUFFx3B',
   };
   await setupApp(page, {
@@ -430,6 +430,41 @@ test('built-in TikTok and WhatsApp channels ship with the app and merge with Fir
   await expect(page.locator('#admin-defaults-list')).toContainText(BUILTIN_WHATSAPP.name);
 });
 
+test('channel cards show the real channel name next to each icon like the Facebook page', async ({ page }) => {
+  const REAL_CHANNELS = [
+    { id: 'ch-real-yt', name: 'يوتيوب', platform: 'youtube', url: 'https://www.youtube.com/@Ci9.ESPORTS', order: 1 },
+    { id: 'ch-real-tt', name: 'تيك توك', platform: 'tiktok', url: 'https://www.tiktok.com/@ci9.joe', order: 2 },
+    { id: 'ch-real-dc', name: 'ديسكورد', platform: 'other', url: 'https://discord.gg/Z9b7CXcEC7', order: 3 },
+    { id: 'ch-real-fb', name: 'Ci9.Joe', platform: 'facebook', url: 'https://www.facebook.com/share/1AWp8DD6GD/', order: 4 },
+    // A different channel that happens to use a generic name is not renamed.
+    { id: 'ch-other-yt', name: 'يوتيوب', platform: 'youtube', url: 'https://www.youtube.com/@someone-else', order: 5 },
+  ];
+  const EXPECTED_NAMES = [
+    'Ci9 • joe',
+    'Ci9. joe',
+    'MOGREM',
+    'Ci9.Joe',
+    'يوتيوب',
+    'Ci9・MGRIM',
+    'Ci9٠joe and Ci9٠mogrem',
+  ];
+  await setupApp(page, { seed: { users: [USER], channels: REAL_CHANNELS }, defaultChannels: true });
+  await page.goto('/');
+
+  const publicCards = page.locator('#public-channels-list .channel-card');
+  await expect(publicCards).toHaveCount(EXPECTED_NAMES.length);
+  await expect(publicCards.locator('.channel-name')).toHaveText(EXPECTED_NAMES);
+  // URLs and platform tags stay untouched; only the displayed name changes.
+  await expect(publicCards.nth(0)).toHaveAttribute('href', 'https://www.youtube.com/@Ci9.ESPORTS');
+  await expect(publicCards.nth(0).locator('.platform-tag')).toHaveText('YouTube');
+  await expect(publicCards.nth(2).locator('.platform-tag')).toHaveText('Discord');
+
+  await loginAs(page, USER);
+  const cards = page.locator('#channels-list .channel-card');
+  await expect(cards).toHaveCount(EXPECTED_NAMES.length);
+  await expect(cards.locator('.channel-name')).toHaveText(EXPECTED_NAMES);
+});
+
 test('a Firestore channel replaces the built-in channel with the same URL', async ({ page }) => {
   const FIRESTORE_TIKTOK = {
     id: 'ch-firestore-tiktok-2',
@@ -464,8 +499,9 @@ test('a Firestore channel replaces the built-in channel with the same URL', asyn
   await loginAs(page, USER);
   const cards = page.locator('#channels-list .channel-card');
   await expect(cards).toHaveCount(3);
-  await expect(cards.filter({ hasText: 'تيك توك 2' })).toHaveCount(0);
-  await expect(cards.filter({ hasText: 'واتساب' })).toHaveCount(1);
+  await expect(cards.filter({ hasText: 'Ci9・MGRIM' })).toHaveCount(0);
+  await expect(cards.filter({ hasText: 'Ci9٠joe and Ci9٠mogrem' })).toHaveCount(0);
+  await expect(cards.filter({ hasText: FIRESTORE_WHATSAPP.name })).toHaveCount(1);
 });
 
 test('switching to register creates an account and shows the verification notice', async ({ page }) => {
@@ -1151,8 +1187,8 @@ test('service worker serves the cached app offline and never caches live.json', 
   await expect(page.locator('#channels-list .channel-card')).toHaveCount(3);
   await expect(page.locator('#channels-list .channel-name')).toHaveText([
     YT_CHANNEL.name,
-    'تيك توك 2',
-    'واتساب',
+    'Ci9・MGRIM',
+    'Ci9٠joe and Ci9٠mogrem',
   ]);
   await expect(page.locator('#live-unavailable')).toBeVisible();
   await expect(page.locator('#live-section')).toBeHidden();
