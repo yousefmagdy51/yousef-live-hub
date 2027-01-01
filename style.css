@@ -2768,7 +2768,8 @@ body[data-theme='light'] .update-banner {
   gap: 0.5rem;
   flex: none;
 }
-.home-share-btn {
+.home-share-btn,
+.home-install-btn {
   width: 44px;
   height: 44px;
   flex: none;
@@ -2780,7 +2781,8 @@ body[data-theme='light'] .update-banner {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
 }
-.home-share-btn:hover {
+.home-share-btn:hover,
+.home-install-btn:hover {
   background: var(--home-glass-strong);
   border-color: var(--home-border-strong);
   color: var(--home-ink);
@@ -2789,6 +2791,7 @@ body[data-theme='light'] .update-banner {
 @media (max-width: 420px) {
   .home-header-actions { gap: 0.35rem; }
   .home-share-btn,
+  .home-install-btn,
   .home-gear { width: 40px; height: 40px; }
 }
 /* Very narrow phones: keep the title clear of the share/admin buttons. */
@@ -2800,6 +2803,7 @@ body[data-theme='light'] .update-banner {
   .home-title { font-size: 1.05rem; white-space: nowrap; }
   .home-header-actions { gap: 0.3rem; }
   .home-share-btn,
+  .home-install-btn,
   .home-gear { width: 36px; height: 36px; }
   .home-email-row { font-size: 0.72rem; gap: 0.25rem; }
 }
@@ -3005,3 +3009,53 @@ body.has-share-modal { overflow: hidden; }
 @media (max-width: 360px) {
   .share-grid { grid-template-columns: 1fr; }
 }
+
+/* Install app sheet (reuses the share modal layout) */
+body.has-install-modal { overflow: hidden; }
+.install-steps {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0.2rem 0 0.75rem;
+  padding: 0;
+  list-style: none;
+  counter-reset: install-step;
+}
+.install-steps li {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-soft);
+  color: var(--text-soft);
+  font-size: 0.87rem;
+  line-height: 1.65;
+  counter-increment: install-step;
+}
+.install-steps li::before {
+  content: counter(install-step);
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-top: 0.05rem;
+  border-radius: 50%;
+  background: var(--gradient-brand);
+  color: var(--brand-ink);
+  font-size: 0.8rem;
+  font-weight: 900;
+}
+.install-steps strong { color: var(--text); }
+.install-note {
+  margin: 0 0 0.8rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.65;
+}
+.install-prompt-btn { margin-bottom: 0.6rem; }
+.install-copy-btn { margin-top: 0.2rem; }
+.install-dialog .form-message { margin-top: 0.7rem; }

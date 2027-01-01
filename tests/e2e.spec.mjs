@@ -2290,3 +2290,174 @@ test('restricted chat moderator sees AI errors and empty results, members never 
   await expect(panel).toBeHidden();
   expect(worker.reviewCalls).toHaveLength(3);
 });
+
+// ---------------------------------------------------------------------------
+// PWA install helper (v2.6)
+// ---------------------------------------------------------------------------
+
+const IPHONE_SAFARI_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
+const IPHONE_CHROME_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/130.0.6723.90 Mobile/15E148 Safari/604.1';
+const ANDROID_TELEGRAM_UA =
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/130.0.0.0 Mobile Safari/537.36 Telegram-Android/11.2.0';
+
+async function spoofUserAgent(page, userAgent, { platform = '' } = {}) {
+  await page.addInitScript(
+    ({ ua, plat }) => {
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => ua });
+      if (plat) Object.defineProperty(navigator, 'platform', { configurable: true, get: () => plat });
+    },
+    { ua: userAgent, plat: platform }
+  );
+}
+
+test('install buttons open the install sheet with browser steps and copy the app link', async ({ page }) => {
+  await setupApp(page, { seed: { users: [USER], channels: [YT_CHANNEL] } });
+  await page.goto('/');
+
+  await expect(page.locator('#landing-install-btn')).toBeVisible();
+  await expect(page.locator('#install-open-btn')).toBeHidden();
+
+  await page.evaluate(() => {
+    window.__copied = '';
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          window.__copied = text;
+        },
+      },
+    });
+  });
+
+  await page.locator('#landing-install-btn').click();
+  await expect(page.locator('#install-modal')).toBeVisible();
+  await expect(page.locator('#install-steps-menu')).toBeVisible();
+  await expect(page.locator('#install-steps-menu')).toContainText('تثبيت التطبيق');
+  await expect(page.locator('#install-steps-ios')).toBeHidden();
+  await expect(page.locator('#install-steps-inapp')).toBeHidden();
+  await expect(page.locator('#install-prompt-btn')).toBeHidden();
+
+  await page.locator('#install-copy-btn').click();
+  await expect(page.locator('#install-message')).toHaveText('تم نسخ اللينك');
+  await expect(page.locator('#toast')).toHaveText('تم نسخ اللينك');
+  expect(await page.evaluate(() => window.__copied)).toBe(APP_SHARE_URL);
+
+  // Escape closes the install sheet.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#install-modal')).toBeHidden();
+
+  // The home header exposes the same install action to signed-in users.
+  await loginAs(page, USER);
+  await expect(page.locator('#install-open-btn')).toBeVisible();
+  await page.locator('#install-open-btn').click();
+  await expect(page.locator('#install-modal')).toBeVisible();
+  await page.locator('#install-close-btn').click();
+  await expect(page.locator('#install-modal')).toBeHidden();
+
+  // Tapping the backdrop also closes it.
+  await page.locator('#install-open-btn').click();
+  await expect(page.locator('#install-modal')).toBeVisible();
+  await page.locator('#install-modal [data-install-close]').click({ position: { x: 4, y: 4 } });
+  await expect(page.locator('#install-modal')).toBeHidden();
+});
+
+test('iPhone Safari users see Add to Home Screen steps', async ({ page }) => {
+  await spoofUserAgent(page, IPHONE_SAFARI_UA, { platform: 'iPhone' });
+  await setupApp(page);
+  await page.goto('/');
+
+  await expect(page.locator('#landing-install-btn')).toBeVisible();
+  await page.locator('#landing-install-btn').click();
+  await expect(page.locator('#install-modal')).toBeVisible();
+  await expect(page.locator('#install-steps-ios')).toBeVisible();
+  await expect(page.locator('#install-steps-ios')).toContainText('إضافة إلى الشاشة الرئيسية');
+  await expect(page.locator('#install-desc')).toContainText('Safari');
+  await expect(page.locator('#install-steps-menu')).toBeHidden();
+  await expect(page.locator('#install-steps-inapp')).toBeHidden();
+  await expect(page.locator('#install-steps-ios-browser')).toBeHidden();
+  await expect(page.locator('#install-prompt-btn')).toBeHidden();
+});
+
+test('Chrome on iPhone is told to open Safari first', async ({ page }) => {
+  await spoofUserAgent(page, IPHONE_CHROME_UA, { platform: 'iPhone' });
+  await setupApp(page);
+  await page.goto('/');
+
+  await page.locator('#landing-install-btn').click();
+  await expect(page.locator('#install-modal')).toBeVisible();
+  await expect(page.locator('#install-steps-ios-browser')).toBeVisible();
+  await expect(page.locator('#install-steps-ios-browser')).toContainText('Safari');
+  await expect(page.locator('#install-steps-ios')).toBeHidden();
+  await expect(page.locator('#install-steps-menu')).toBeHidden();
+});
+
+test('in-app browsers show open-in-browser instructions', async ({ page }) => {
+  await spoofUserAgent(page, ANDROID_TELEGRAM_UA, { platform: 'Linux armv8l' });
+  await setupApp(page);
+  await page.goto('/');
+
+  await page.locator('#landing-install-btn').click();
+  await expect(page.locator('#install-modal')).toBeVisible();
+  await expect(page.locator('#install-steps-inapp')).toBeVisible();
+  await expect(page.locator('#install-steps-inapp')).toContainText('فتح في المتصفح');
+  await expect(page.locator('#install-steps-menu')).toBeHidden();
+  await expect(page.locator('#install-steps-ios')).toBeHidden();
+  await expect(page.locator('#install-copy-btn')).toBeVisible();
+});
+
+test('Chrome install prompt is used when available and appinstalled hides the install buttons', async ({ page }) => {
+  await setupApp(page, { seed: { users: [USER], channels: [YT_CHANNEL] } });
+  await page.goto('/');
+  await expect(page.locator('#landing-install-btn')).toBeVisible();
+
+  // A dismissed native prompt falls back to the manual browser steps.
+  await page.evaluate(() => {
+    window.__promptCalls = 0;
+    const event = new Event('beforeinstallprompt', { cancelable: true });
+    event.prompt = () => {
+      window.__promptCalls += 1;
+    };
+    event.userChoice = Promise.resolve({ outcome: 'dismissed' });
+    window.dispatchEvent(event);
+  });
+  await page.locator('#landing-install-btn').click();
+  await expect.poll(() => page.evaluate(() => window.__promptCalls)).toBe(1);
+  await expect(page.locator('#install-modal')).toBeVisible();
+  await expect(page.locator('#install-steps-menu')).toBeVisible();
+  await expect(page.locator('#install-prompt-btn')).toBeHidden();
+  await page.locator('#install-close-btn').click();
+  await expect(page.locator('#install-modal')).toBeHidden();
+
+  // An accepted native prompt installs the app; appinstalled hides every entry point.
+  await page.evaluate(() => {
+    const event = new Event('beforeinstallprompt', { cancelable: true });
+    event.prompt = () => {
+      window.__promptCalls += 1;
+    };
+    event.userChoice = Promise.resolve({ outcome: 'accepted' });
+    window.dispatchEvent(event);
+  });
+  await page.locator('#landing-install-btn').click();
+  await expect.poll(() => page.evaluate(() => window.__promptCalls)).toBe(2);
+  await expect(page.locator('#install-modal')).toBeHidden();
+  await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
+  await expect(page.locator('#toast')).toHaveText('تم تثبيت التطبيق على جهازك');
+  await expect(page.locator('#landing-install-btn')).toBeHidden();
+
+  await loginAs(page, USER);
+  await expect(page.locator('#install-open-btn')).toBeHidden();
+});
+
+test('install buttons stay hidden when the app is already running standalone', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'standalone', { configurable: true, get: () => true });
+  });
+  await setupApp(page, { seed: { users: [USER], channels: [YT_CHANNEL] } });
+  await page.goto('/');
+
+  await expect(page.locator('#landing-install-btn')).toBeHidden();
+  await loginAs(page, USER);
+  await expect(page.locator('#install-open-btn')).toBeHidden();
+});

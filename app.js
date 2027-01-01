@@ -199,6 +199,16 @@ const els = {
   shareNativeBtn: $('share-native-btn'),
   shareMessage: $('share-message'),
 
+  // Install app sheet
+  landingInstallBtn: $('landing-install-btn'),
+  installOpenBtn: $('install-open-btn'),
+  installModal: $('install-modal'),
+  installCloseBtn: $('install-close-btn'),
+  installPromptBtn: $('install-prompt-btn'),
+  installCopyBtn: $('install-copy-btn'),
+  installDesc: $('install-desc'),
+  installMessage: $('install-message'),
+
   toast: $('toast'),
 };
 
@@ -348,6 +358,11 @@ let aiDoneBanned = new Set();
 let adminBansUnsub = null;
 let adminAdminsUnsub = null;
 let shareLastFocus = null;
+
+// PWA install helper state (Chrome/Edge prompt + manual fallback instructions)
+let deferredInstallPrompt = null;
+let installLastFocus = null;
+let installCompleted = false;
 
 function hasAdminPermission(permission) {
   if (!state.isAdmin) return false;
@@ -2441,7 +2456,7 @@ function registerServiceWorker() {
   else window.addEventListener('load', start, { once: true });
 }
 
-const APP_VERSION = '2.5.1';
+const APP_VERSION = '2.6.0';
 const APP_RELEASE_URL = 'https://github.com/yousefmagdy51/yousef-live-hub/releases/latest';
 
 function isNativeDesktop() {
@@ -3598,27 +3613,160 @@ function closeShareModal() {
   shareLastFocus = null;
 }
 
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  const copied = document.execCommand('copy');
+  area.remove();
+  if (!copied) throw new Error('copy_failed');
+}
+
 async function copyAppLink() {
   const url = APP_SHARE_URL;
   try {
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-      await navigator.clipboard.writeText(url);
-    } else {
-      const area = document.createElement('textarea');
-      area.value = url;
-      area.setAttribute('readonly', '');
-      area.style.position = 'fixed';
-      area.style.opacity = '0';
-      document.body.appendChild(area);
-      area.select();
-      const copied = document.execCommand('copy');
-      area.remove();
-      if (!copied) throw new Error('copy_failed');
-    }
+    await copyTextToClipboard(url);
     if (els.shareMessage) showFormMessage(els.shareMessage, 'تم نسخ اللينك', 'success');
     showToast('تم نسخ اللينك', 'success');
   } catch {
     if (els.shareMessage) showFormMessage(els.shareMessage, 'مش قادر أنسخ اللينك، انسخه يدويًا', 'error');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// PWA install helper: Chrome/Edge native prompt + iPhone Safari & in-app tips
+// ---------------------------------------------------------------------------
+
+const IN_APP_BROWSER_PATTERN = /FBAN|FBAV|FB_IAB|FBIOS|Messenger|Instagram|Telegram|WhatsApp|musical_ly|BytedanceWebview|TikTok|Snapchat|Line\/|Viber|MicroMessenger|GSA\/|Twitter|; wv\)/i;
+const IOS_OTHER_BROWSER_PATTERN = /CriOS|FxiOS|EdgiOS|OPiOS|YaBrowser|DuckDuckGo|GSA\//i;
+const INSTALL_DESCRIPTIONS = Object.freeze({
+  prompt: 'اضغط الزر تحت وهيفتح لك التثبيت على طول.',
+  menu: 'التثبيت بيتم من قائمة المتصفح في خطوتين:',
+  ios: 'على الآيفون التثبيت بيتم من Safari بالخطوات دي:',
+  'ios-browser': 'على الآيفون التثبيت بيتم من Safari بس، اتبع الخطوات:',
+  inapp: 'افتح اللينك في Safari أو Chrome الأول عشان تقدر تثبّت التطبيق:',
+});
+
+function detectInstallPlatform() {
+  const ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+  const platform = (typeof navigator !== 'undefined' && navigator.platform) || '';
+  const touchPoints = (typeof navigator !== 'undefined' && navigator.maxTouchPoints) || 0;
+  const isIOS = /iPad|iPhone|iPod/.test(ua) || (platform === 'MacIntel' && touchPoints > 1);
+  return {
+    isIOS,
+    isInApp: IN_APP_BROWSER_PATTERN.test(ua),
+    isIOSOtherBrowser: isIOS && IOS_OTHER_BROWSER_PATTERN.test(ua),
+  };
+}
+
+function currentInstallCase() {
+  if (deferredInstallPrompt) return 'prompt';
+  const platform = detectInstallPlatform();
+  if (platform.isInApp) return 'inapp';
+  if (platform.isIOS) return platform.isIOSOtherBrowser ? 'ios-browser' : 'ios';
+  return 'menu';
+}
+
+function setInstallCase(caseName) {
+  if (!els.installModal) return;
+  for (const node of els.installModal.querySelectorAll('[data-install-case]')) {
+    node.hidden = node.dataset.installCase !== caseName;
+  }
+  if (els.installPromptBtn) els.installPromptBtn.hidden = caseName !== 'prompt';
+  if (els.installDesc) {
+    els.installDesc.textContent = INSTALL_DESCRIPTIONS[caseName] || INSTALL_DESCRIPTIONS.menu;
+  }
+}
+
+function isInstallAvailable() {
+  return !installCompleted && !isStandaloneDisplay() && !isNativeApp();
+}
+
+function updateInstallUi() {
+  const available = isInstallAvailable();
+  if (els.landingInstallBtn) els.landingInstallBtn.hidden = !available;
+  if (els.installOpenBtn) els.installOpenBtn.hidden = !available;
+  if (!available && els.installModal && !els.installModal.hidden) closeInstallModal();
+}
+
+function openInstallModal() {
+  if (!els.installModal || !isInstallAvailable()) return;
+  const alreadyOpen = !els.installModal.hidden;
+  if (!alreadyOpen) {
+    if (els.installMessage) hideFormMessage(els.installMessage);
+    installLastFocus = document.activeElement;
+    els.installModal.hidden = false;
+    document.body.classList.add('has-install-modal');
+  }
+  const caseName = currentInstallCase();
+  setInstallCase(caseName);
+  const focusTarget =
+    caseName === 'prompt' && els.installPromptBtn
+      ? els.installPromptBtn
+      : els.installCloseBtn || els.installModal;
+  if (focusTarget && typeof focusTarget.focus === 'function') {
+    focusTarget.focus({ preventScroll: true });
+  }
+}
+
+function closeInstallModal() {
+  if (!els.installModal || els.installModal.hidden) return;
+  els.installModal.hidden = true;
+  document.body.classList.remove('has-install-modal');
+  if (
+    installLastFocus &&
+    document.contains(installLastFocus) &&
+    !installLastFocus.hidden &&
+    typeof installLastFocus.focus === 'function'
+  ) {
+    installLastFocus.focus({ preventScroll: true });
+  }
+  installLastFocus = null;
+}
+
+async function triggerInstallPrompt() {
+  const promptEvent = deferredInstallPrompt;
+  if (!promptEvent) return false;
+  deferredInstallPrompt = null;
+  let accepted = false;
+  try {
+    await promptEvent.prompt();
+    const choice = await promptEvent.userChoice;
+    accepted = Boolean(choice && choice.outcome === 'accepted');
+  } catch {
+    accepted = false;
+  }
+  if (!accepted && isInstallAvailable()) {
+    // The native dialog was dismissed or failed: show the manual steps instead.
+    openInstallModal();
+  }
+  return accepted;
+}
+
+function handleInstallAction() {
+  if (!isInstallAvailable()) return;
+  if (deferredInstallPrompt) {
+    void triggerInstallPrompt();
+    return;
+  }
+  openInstallModal();
+}
+
+async function copyInstallLink() {
+  try {
+    await copyTextToClipboard(APP_SHARE_URL);
+    if (els.installMessage) showFormMessage(els.installMessage, 'تم نسخ اللينك', 'success');
+    showToast('تم نسخ اللينك', 'success');
+  } catch {
+    if (els.installMessage) showFormMessage(els.installMessage, 'مش قادر أنسخ اللينك، انسخه يدويًا', 'error');
   }
 }
 
@@ -3676,8 +3824,31 @@ function bindEvents() {
   }
   if (els.shareCopyBtn) els.shareCopyBtn.addEventListener('click', copyAppLink);
   if (els.shareNativeBtn) els.shareNativeBtn.addEventListener('click', handleShareNative);
+
+  // Install app sheet (landing CTA + home header icon)
+  if (els.landingInstallBtn) els.landingInstallBtn.addEventListener('click', handleInstallAction);
+  if (els.installOpenBtn) els.installOpenBtn.addEventListener('click', handleInstallAction);
+  if (els.installPromptBtn) {
+    els.installPromptBtn.addEventListener('click', () => {
+      void triggerInstallPrompt();
+    });
+  }
+  if (els.installCloseBtn) els.installCloseBtn.addEventListener('click', closeInstallModal);
+  if (els.installCopyBtn) els.installCopyBtn.addEventListener('click', copyInstallLink);
+  if (els.installModal) {
+    els.installModal.addEventListener('click', (event) => {
+      if (event.target.closest('[data-install-close]')) closeInstallModal();
+    });
+  }
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    if (els.installModal && !els.installModal.hidden) setInstallCase(currentInstallCase());
+  });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && els.shareModal && !els.shareModal.hidden) closeShareModal();
+    if (event.key !== 'Escape') return;
+    if (els.shareModal && !els.shareModal.hidden) closeShareModal();
+    if (els.installModal && !els.installModal.hidden) closeInstallModal();
   });
   els.logoutBtn.addEventListener('click', handleLogout);
   els.retryChannelsBtn.addEventListener('click', restartChannelsSubscription);
@@ -3796,6 +3967,7 @@ async function init() {
   updateTournamentAvailability();
   updateOnlineStatus();
   registerServiceWorker();
+  updateInstallUi();
 
   try {
     backend = await createBackend();
@@ -3817,8 +3989,11 @@ async function init() {
   trackVisitOnce();
   trackInstallIfNeeded();
   window.addEventListener('appinstalled', () => {
+    installCompleted = true;
+    deferredInstallPrompt = null;
     writeStorage(INSTALL_KEY, '1');
     logEvent('install');
+    updateInstallUi();
     showToast('تم تثبيت التطبيق على جهازك', 'success');
   });
 

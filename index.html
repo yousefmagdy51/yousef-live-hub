@@ -13,7 +13,7 @@
   <title>يوسف لايف هب</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
-  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <script src="theme-init.js"></script>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -75,6 +75,10 @@
         <div class="landing-cta">
           <button id="landing-login-btn" class="btn btn-primary" type="button">تسجيل الدخول</button>
           <button id="landing-register-btn" class="btn btn-secondary" type="button">إنشاء حساب جديد</button>
+          <button id="landing-install-btn" class="btn btn-secondary landing-install-btn" type="button" hidden>
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3.5v11m0 0-4.2-4.2M12 14.5l4.2-4.2M4.5 20h15"/></svg>
+            <span>تثبيت التطبيق</span>
+          </button>
         </div>
         <ul class="feature-list">
           <li><span class="feature-dot" aria-hidden="true"></span> حالة لايف تلقائية ويدوية</li>
@@ -193,6 +197,9 @@
           </div>
         </div>
         <div class="home-header-actions">
+          <button id="install-open-btn" class="icon-btn home-install-btn" type="button" aria-label="تثبيت التطبيق" title="تثبيت التطبيق" hidden>
+            <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3.5v11m0 0-4.2-4.2M12 14.5l4.2-4.2M4.5 20h15"/></svg>
+          </button>
           <button id="share-open-btn" class="icon-btn home-share-btn" type="button" aria-label="شارك التطبيق" title="شارك التطبيق">
             <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><circle cx="18" cy="5" r="2.6" fill="currentColor"/><circle cx="6" cy="12" r="2.6" fill="currentColor"/><circle cx="18" cy="19" r="2.6" fill="currentColor"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="m8.4 10.7 7.2-4.2M8.4 13.3l7.2 4.2"/></svg>
           </button>
@@ -677,6 +684,41 @@
         </button>
       </div>
       <p id="share-message" class="form-message" role="status" aria-live="polite" hidden></p>
+    </div>
+  </div>
+
+  <!-- Install app sheet: native prompt on Android/desktop Chrome, or step-by-step help on iPhone and in-app browsers -->
+  <div id="install-modal" class="share-modal install-modal" hidden>
+    <div class="share-backdrop" data-install-close></div>
+    <div class="share-dialog install-dialog" role="dialog" aria-modal="true" aria-labelledby="install-title" aria-describedby="install-desc">
+      <button id="install-close-btn" class="share-close-btn" type="button" aria-label="إغلاق" title="إغلاق">×</button>
+      <h2 id="install-title" class="share-title">ثبّت التطبيق على موبايلك</h2>
+      <p id="install-desc" class="share-desc muted">خلي يوسف لايف هب أيقونة على شاشتك الرئيسية ويفتح كتطبيق مستقل.</p>
+      <button id="install-prompt-btn" class="btn btn-primary btn-block install-prompt-btn" type="button" hidden>تثبيت التطبيق الآن</button>
+      <ol id="install-steps-inapp" class="install-steps" data-install-case="inapp" hidden>
+        <li>أنت فاتح اللينك من جوه تطبيق تاني، والتثبيت مش بيشتغل من هنا.</li>
+        <li>اضغط زر القائمة (⋯) أو (…) واختار <strong>فتح في المتصفح</strong> أو <strong>Open in Safari / Open in Chrome</strong>.</li>
+        <li>بعد ما اللينك يفتح في Safari أو Chrome، اضغط «تثبيت التطبيق» تاني.</li>
+      </ol>
+      <p class="install-note" data-install-case="inapp" hidden>ينفع كمان تنسخ اللينك تحت وتفتحه بنفسك في Safari أو Chrome.</p>
+      <ol id="install-steps-ios" class="install-steps" data-install-case="ios" hidden>
+        <li>اضغط زر <strong>المشاركة</strong> (مربع بسهم) في شريط Safari.</li>
+        <li>اسحب واختار <strong>«إضافة إلى الشاشة الرئيسية»</strong> (Add to Home Screen).</li>
+        <li>اضغط <strong>«إضافة»</strong> فوق — هتلاقي أيقونة التطبيق على شاشتك.</li>
+      </ol>
+      <ol id="install-steps-ios-browser" class="install-steps" data-install-case="ios-browser" hidden>
+        <li>على الآيفون التثبيت بيتم من <strong>Safari</strong> بس.</li>
+        <li>اضغط «نسخ لينك التطبيق» تحت وافتح اللينك في Safari.</li>
+        <li>اضغط زر المشاركة ← <strong>«إضافة إلى الشاشة الرئيسية»</strong> ← «إضافة».</li>
+      </ol>
+      <ol id="install-steps-menu" class="install-steps" data-install-case="menu" hidden>
+        <li>افتح قائمة المتصفح (⋮) فوق.</li>
+        <li>اختار <strong>«تثبيت التطبيق»</strong> أو <strong>«إضافة إلى الشاشة الرئيسية»</strong>.</li>
+        <li>اضغط <strong>«تثبيت»</strong> — التطبيق هيظهر مع تطبيقات موبايلك.</li>
+      </ol>
+      <p class="install-note" data-install-case="menu" hidden>على الكمبيوتر: من Chrome أو Edge هتلاقي أيقونة التثبيت في شريط العنوان، أو من القائمة ⋮ ← «تثبيت التطبيق».</p>
+      <button id="install-copy-btn" class="btn btn-secondary btn-block install-copy-btn" type="button">نسخ لينك التطبيق</button>
+      <p id="install-message" class="form-message" role="status" aria-live="polite" hidden></p>
     </div>
   </div>
 
