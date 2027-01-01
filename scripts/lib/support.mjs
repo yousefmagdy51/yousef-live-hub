@@ -1,0 +1,168 @@
+// Support / donation helpers shared by the app, the admin channel form and
+// the Node tests. Runs in the browser (app.js) and in Node, so it must stay
+// dependency-free apart from the shared validation helpers.
+//
+// Two kinds of support data exist:
+// 1. App-wide support configured in support-config.js (normalizeSupportConfig).
+// 2. Per-channel support stored on each channel as optional `supportDonationUrl`
+//    and `supportWallets` fields (validateChannelSupport + getChannelSupportView).
+
+import { isSafeHttpsUrl } from './validate.mjs';
+
+export const SUPPORT_LIMITS = Object.freeze({
+  titleMax: 120,
+  messageMax: 400,
+  noteMax: 400,
+  labelMax: 60,
+  valueMax: 80,
+  walletsMax: 12,
+});
+
+export const SUPPORT_DEFAULTS = Object.freeze({
+  title: 'ادعم يوسف لايف هب',
+  message:
+    'لو التطبيق عجبك وحابب تساهم في استمراره وتطويره، تقدر تدعمنا من خلال رابط الدعم أو المحافظ الإلكترونية دي:',
+  donationLabel: 'تبرع للتطبيق',
+});
+
+export const CHANNEL_SUPPORT_TEXT = Object.freeze({
+  message:
+    'لو القناة عجبتك وحابب تدعمها، تقدر تدعمها من خلال رابط الدعم أو المحافظ الإلكترونية دي:',
+  donationLabel: 'تبرع للقناة',
+});
+
+function cleanText(value, max) {
+  if (typeof value !== 'string') return '';
+  return value.trim().slice(0, max);
+}
+
+function cleanId(value, fallback) {
+  const cleaned = cleanText(value, 40)
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return cleaned || fallback;
+}
+
+/**
+ * Turn raw support configuration into safe, display-ready data.
+ * - donationUrl is kept only when it is a safe absolute https URL.
+ * - wallets are kept only when both label and value are non-empty strings;
+ *   duplicate ids are made unique so copy buttons can target each row.
+ * Empty/invalid entries are dropped instead of rendered.
+ */
+export function normalizeSupportConfig(raw) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const title = cleanText(source.title, SUPPORT_LIMITS.titleMax) || SUPPORT_DEFAULTS.title;
+  const message =
+    cleanText(source.message, SUPPORT_LIMITS.messageMax) || SUPPORT_DEFAULTS.message;
+  const note = cleanText(source.note, SUPPORT_LIMITS.noteMax);
+  const donationLabel =
+    cleanText(source.donationLabel, SUPPORT_LIMITS.labelMax) || SUPPORT_DEFAULTS.donationLabel;
+  const donationUrl = isSafeHttpsUrl(source.donationUrl) ? source.donationUrl.trim() : '';
+
+  const wallets = [];
+  const seenIds = new Set();
+  if (Array.isArray(source.wallets)) {
+    for (const item of source.wallets) {
+      if (!item || typeof item !== 'object') continue;
+      const label = cleanText(item.label, SUPPORT_LIMITS.labelMax);
+      const value = cleanText(item.value, SUPPORT_LIMITS.valueMax);
+      if (!label || !value) continue;
+      const baseId = cleanId(item.id, `wallet-${wallets.length + 1}`);
+      let id = baseId;
+      let suffix = 2;
+      while (seenIds.has(id)) {
+        id = `${baseId}-${suffix}`;
+        suffix += 1;
+      }
+      seenIds.add(id);
+      wallets.push({ id, label, value });
+      if (wallets.length >= SUPPORT_LIMITS.walletsMax) break;
+    }
+  }
+
+  return {
+    title,
+    message,
+    note,
+    donationLabel,
+    donationUrl,
+    wallets,
+    hasContent: Boolean(donationUrl || wallets.length > 0),
+  };
+}
+
+/**
+ * Validate the optional support fields entered in the admin channel form.
+ * Returns { valid, errors, value } where `value` contains only the fields that
+ * should be saved on the channel document (omitted keys are deleted on update).
+ * Empty rows are ignored; a half-filled row or an unsafe URL is an error.
+ */
+export function validateChannelSupport(input) {
+  const source = input && typeof input === 'object' ? input : {};
+  const errors = {};
+  const value = {};
+
+  const rawUrl = typeof source.donationUrl === 'string' ? source.donationUrl.trim() : '';
+  if (rawUrl) {
+    if (isSafeHttpsUrl(rawUrl)) {
+      value.supportDonationUrl = rawUrl;
+    } else {
+      errors.supportDonationUrl = 'رابط الدعم لازم يبدأ بـ https:// ويكون صحيح';
+    }
+  }
+
+  const wallets = [];
+  let walletError = '';
+  if (Array.isArray(source.wallets)) {
+    for (const item of source.wallets) {
+      if (!item || typeof item !== 'object') continue;
+      const label = typeof item.label === 'string' ? item.label.trim() : '';
+      const walletValue = typeof item.value === 'string' ? item.value.trim() : '';
+      if (!label && !walletValue) continue;
+      if (!label || !walletValue) {
+        walletError = walletError || 'اكتب اسم المحفظة والرقم مع بعض، أو امسح الصف';
+        continue;
+      }
+      if (label.length > SUPPORT_LIMITS.labelMax) {
+        walletError = walletError || `اسم المحفظة لازم يكون ${SUPPORT_LIMITS.labelMax} حرف على الأكثر`;
+        continue;
+      }
+      if (walletValue.length > SUPPORT_LIMITS.valueMax) {
+        walletError = walletError || `رقم المحفظة لازم يكون ${SUPPORT_LIMITS.valueMax} حرف على الأكثر`;
+        continue;
+      }
+      if (wallets.length >= SUPPORT_LIMITS.walletsMax) {
+        walletError = walletError || `أقصى عدد محافظ ${SUPPORT_LIMITS.walletsMax}`;
+        break;
+      }
+      wallets.push({ label, value: walletValue });
+    }
+  }
+  if (walletError) errors.supportWallets = walletError;
+  if (wallets.length > 0) value.supportWallets = wallets;
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
+    value,
+  };
+}
+
+/**
+ * Display-ready support data for one channel (built-in or Firestore), using the
+ * optional `supportDonationUrl` and `supportWallets` fields. Channels without
+ * valid support entries return `{ hasContent: false }` so no support UI shows.
+ */
+export function getChannelSupportView(channel) {
+  const source = channel && typeof channel === 'object' ? channel : {};
+  const name = cleanText(source.name, 60) || 'القناة';
+  return normalizeSupportConfig({
+    title: `ادعم ${name}`,
+    message: CHANNEL_SUPPORT_TEXT.message,
+    donationLabel: CHANNEL_SUPPORT_TEXT.donationLabel,
+    donationUrl: source.supportDonationUrl,
+    wallets: source.supportWallets,
+  });
+}

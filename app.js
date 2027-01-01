@@ -15,6 +15,13 @@ import {
 import { mergeChannels, isLiveDataFresh } from './scripts/lib/merge.mjs';
 import { DEFAULT_CHANNELS } from './default-channels.mjs';
 import { tournamentConfig } from './tournament-config.js';
+import { supportConfig } from './support-config.js';
+import {
+  normalizeSupportConfig,
+  validateChannelSupport,
+  getChannelSupportView,
+  SUPPORT_LIMITS,
+} from './scripts/lib/support.mjs';
 import {
   isDiscordWebhookUrl,
   validateRegistration,
@@ -149,6 +156,9 @@ const els = {
   channelTwitchLogin: $('channel-twitch-login'),
   channelKickSlug: $('channel-kick-slug'),
   channelOrder: $('channel-order'),
+  channelSupportUrl: $('channel-support-url'),
+  channelSupportWallets: $('channel-support-wallets'),
+  channelSupportAddWallet: $('channel-support-add-wallet'),
   channelSubmit: $('channel-submit'),
   channelCancelEdit: $('channel-cancel-edit'),
   adminLoading: $('admin-loading'),
@@ -208,6 +218,23 @@ const els = {
   installCopyBtn: $('install-copy-btn'),
   installDesc: $('install-desc'),
   installMessage: $('install-message'),
+
+  // Support / donation sheet
+  landingSupportBtn: $('landing-support-btn'),
+  supportCard: $('support-card'),
+  supportCardTitle: $('support-card-title'),
+  supportCardText: $('support-card-text'),
+  supportOpenBtn: $('support-open-btn'),
+  footerSupportLink: $('footer-support-link'),
+  supportModal: $('support-modal'),
+  supportCloseBtn: $('support-close-btn'),
+  supportTitle: $('support-title'),
+  supportDesc: $('support-desc'),
+  supportDonateLink: $('support-donate-link'),
+  supportWalletsWrap: $('support-wallets-wrap'),
+  supportWallets: $('support-wallets'),
+  supportNote: $('support-note'),
+  supportMessage: $('support-message'),
 
   toast: $('toast'),
 };
@@ -363,6 +390,12 @@ let shareLastFocus = null;
 let deferredInstallPrompt = null;
 let installLastFocus = null;
 let installCompleted = false;
+
+// Support / donation state: app-wide data from support-config.js plus the
+// channel currently shown in the shared support sheet (app or one channel).
+const supportData = normalizeSupportConfig(supportConfig);
+let activeSupportData = supportData;
+let supportLastFocus = null;
 
 function hasAdminPermission(permission) {
   if (!state.isAdmin) return false;
@@ -1634,7 +1667,22 @@ function buildChannelCard(item) {
     '<svg viewBox="0 0 24 24" width="22" height="22" focusable="false" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M14.5 6.5 9 12l5.5 5.5"/></svg>';
 
   card.append(top, watermark, icon, body, chevron);
-  return card;
+
+  // Channels with their own support link/wallets get a sibling "ادعم القناة"
+  // button under the card (never nested inside the anchor).
+  const channelSupport = getChannelSupportView(channel);
+  if (!channelSupport.hasContent) return card;
+
+  const wrapper = document.createElement('div');
+  wrapper.className = 'channel-item';
+  const supportBtn = document.createElement('button');
+  supportBtn.type = 'button';
+  supportBtn.className = 'channel-support-btn';
+  supportBtn.innerHTML =
+    '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M12 20.3 4.6 13a4.7 4.7 0 0 1 0-6.7 4.7 4.7 0 0 1 6.7 0l.7.7.7-.7a4.7 4.7 0 0 1 6.7 0 4.7 4.7 0 0 1 0 6.7L12 20.3Z"/></svg><span>ادعم القناة</span>';
+  supportBtn.addEventListener('click', () => openSupportModal(channelSupport));
+  wrapper.append(card, supportBtn);
+  return wrapper;
 }
 
 // Normalize a channel URL for built-in vs Firestore de-duplication. Query
@@ -2025,6 +2073,11 @@ function clearChannelFieldError(fieldName) {
   if (field && typeof field.removeAttribute === 'function') {
     field.removeAttribute('aria-invalid');
   }
+  if (fieldName === 'supportWallets' && els.channelSupportWallets) {
+    for (const input of els.channelSupportWallets.querySelectorAll('[aria-invalid="true"]')) {
+      input.removeAttribute('aria-invalid');
+    }
+  }
 }
 
 function showChannelFormErrors(errors) {
@@ -2038,6 +2091,12 @@ function showChannelFormErrors(errors) {
       errEl.textContent = message;
       errEl.hidden = false;
     }
+    if (fieldName === 'supportWallets' && els.channelSupportWallets) {
+      const inputs = els.channelSupportWallets.querySelectorAll('input');
+      for (const input of inputs) input.setAttribute('aria-invalid', 'true');
+      if (!firstInvalid && inputs[0]) firstInvalid = inputs[0];
+      continue;
+    }
     const field = els.channelForm.elements.namedItem(fieldName);
     if (field && typeof field.setAttribute === 'function') {
       field.setAttribute('aria-invalid', 'true');
@@ -2047,9 +2106,81 @@ function showChannelFormErrors(errors) {
   if (firstInvalid) firstInvalid.focus();
 }
 
+// Admin channel form: optional per-channel support wallets (dynamic rows).
+function updateWalletAddButton() {
+  if (!els.channelSupportAddWallet || !els.channelSupportWallets) return;
+  els.channelSupportAddWallet.disabled =
+    els.channelSupportWallets.children.length >= SUPPORT_LIMITS.walletsMax;
+}
+
+function createWalletRow(wallet = {}) {
+  const row = document.createElement('div');
+  row.className = 'wallet-edit-row';
+
+  const label = document.createElement('input');
+  label.type = 'text';
+  label.className = 'wallet-edit-label';
+  label.maxLength = SUPPORT_LIMITS.labelMax;
+  label.autocomplete = 'off';
+  label.placeholder = 'اسم المحفظة (مثال: فودافون كاش)';
+  label.setAttribute('aria-label', 'اسم المحفظة');
+  label.value = wallet.label || '';
+
+  const value = document.createElement('input');
+  value.type = 'text';
+  value.className = 'wallet-edit-value';
+  value.maxLength = SUPPORT_LIMITS.valueMax;
+  value.dir = 'ltr';
+  value.autocomplete = 'off';
+  value.placeholder = 'الرقم أو الحساب';
+  value.setAttribute('aria-label', 'رقم المحفظة');
+  value.value = wallet.value || '';
+
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'btn btn-ghost btn-sm wallet-edit-remove';
+  remove.setAttribute('aria-label', 'حذف المحفظة');
+  remove.title = 'حذف المحفظة';
+  remove.textContent = '×';
+  remove.addEventListener('click', () => {
+    row.remove();
+    updateWalletAddButton();
+  });
+
+  row.append(label, value, remove);
+  return row;
+}
+
+function appendWalletRow(wallet = {}) {
+  if (!els.channelSupportWallets) return null;
+  if (els.channelSupportWallets.children.length >= SUPPORT_LIMITS.walletsMax) return null;
+  const row = createWalletRow(wallet);
+  els.channelSupportWallets.append(row);
+  updateWalletAddButton();
+  return row;
+}
+
+function resetChannelWalletRows(wallets = []) {
+  if (!els.channelSupportWallets) return;
+  els.channelSupportWallets.replaceChildren();
+  const list = Array.isArray(wallets) ? wallets : [];
+  for (const wallet of list) appendWalletRow(wallet);
+  if (els.channelSupportWallets.children.length === 0) appendWalletRow();
+  updateWalletAddButton();
+}
+
+function readChannelWalletRows() {
+  if (!els.channelSupportWallets) return [];
+  return Array.from(els.channelSupportWallets.children).map((row) => ({
+    label: row.querySelector('.wallet-edit-label')?.value ?? '',
+    value: row.querySelector('.wallet-edit-value')?.value ?? '',
+  }));
+}
+
 function resetChannelForm() {
   state.editingId = null;
   els.channelForm.reset();
+  resetChannelWalletRows();
   els.channelFormTitle.textContent = 'إضافة قناة جديدة';
   els.channelSubmit.textContent = 'إضافة القناة';
   els.channelCancelEdit.hidden = true;
@@ -2058,6 +2189,7 @@ function resetChannelForm() {
 
 function startEditChannel(channel) {
   state.editingId = channel.id;
+  const channelSupport = getChannelSupportView(channel);
   els.channelFormTitle.textContent = 'تعديل القناة';
   els.channelName.value = channel.name || '';
   els.channelPlatform.value = PLATFORMS.includes(channel.platform) ? channel.platform : '';
@@ -2066,6 +2198,8 @@ function startEditChannel(channel) {
   els.channelTwitchLogin.value = channel.twitchLogin || '';
   els.channelKickSlug.value = channel.kickSlug || '';
   els.channelOrder.value = channel.order ?? '';
+  if (els.channelSupportUrl) els.channelSupportUrl.value = channelSupport.donationUrl;
+  resetChannelWalletRows(channelSupport.wallets);
   els.channelSubmit.textContent = 'حفظ التعديلات';
   els.channelCancelEdit.hidden = false;
   clearChannelFormErrors();
@@ -2092,8 +2226,12 @@ async function handleChannelSubmit(event) {
   };
 
   const result = validateChannel(raw);
-  if (!result.valid) {
-    showChannelFormErrors(result.errors);
+  const supportResult = validateChannelSupport({
+    donationUrl: els.channelSupportUrl ? els.channelSupportUrl.value : '',
+    wallets: readChannelWalletRows(),
+  });
+  if (!result.valid || !supportResult.valid) {
+    showChannelFormErrors({ ...result.errors, ...supportResult.errors });
     showToast('راجع الحقول المطلوبة', 'error');
     return;
   }
@@ -2107,7 +2245,15 @@ async function handleChannelSubmit(event) {
   for (const key of OPTIONAL_CHANNEL_FIELDS) {
     if (result.value[key] !== undefined) fields[key] = result.value[key];
   }
-  const removeFields = OPTIONAL_CHANNEL_FIELDS.filter((key) => result.value[key] === undefined);
+  for (const key of ['supportDonationUrl', 'supportWallets']) {
+    if (supportResult.value[key] !== undefined) fields[key] = supportResult.value[key];
+  }
+  const removeFields = [
+    ...OPTIONAL_CHANNEL_FIELDS.filter((key) => result.value[key] === undefined),
+    ...['supportDonationUrl', 'supportWallets'].filter(
+      (key) => supportResult.value[key] === undefined
+    ),
+  ];
 
   const editingId = state.editingId;
   state.formBusy = true;
@@ -2456,7 +2602,7 @@ function registerServiceWorker() {
   else window.addEventListener('load', start, { once: true });
 }
 
-const APP_VERSION = '2.6.0';
+const APP_VERSION = '2.7.0';
 const APP_RELEASE_URL = 'https://github.com/yousefmagdy51/yousef-live-hub/releases/latest';
 
 function isNativeDesktop() {
@@ -3770,6 +3916,118 @@ async function copyInstallLink() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Support / donation sheet (config lives in support-config.js)
+// ---------------------------------------------------------------------------
+
+function renderSupportModal(data) {
+  if (els.supportTitle) els.supportTitle.textContent = data.title;
+  if (els.supportDesc) els.supportDesc.textContent = data.message;
+  if (els.supportNote) {
+    els.supportNote.textContent = data.note;
+    els.supportNote.hidden = !data.note;
+  }
+  if (els.supportDonateLink) {
+    if (data.donationUrl) {
+      els.supportDonateLink.href = data.donationUrl;
+      els.supportDonateLink.textContent = data.donationLabel;
+      els.supportDonateLink.hidden = false;
+    } else {
+      els.supportDonateLink.removeAttribute('href');
+      els.supportDonateLink.hidden = true;
+    }
+  }
+  if (els.supportWalletsWrap) els.supportWalletsWrap.hidden = data.wallets.length === 0;
+  if (els.supportWallets) {
+    els.supportWallets.textContent = '';
+    for (const wallet of data.wallets) {
+      const item = document.createElement('li');
+      item.className = 'support-wallet';
+      const info = document.createElement('div');
+      info.className = 'support-wallet-info';
+      const label = document.createElement('span');
+      label.className = 'support-wallet-label';
+      label.textContent = wallet.label;
+      const value = document.createElement('span');
+      value.className = 'support-wallet-value';
+      value.dir = 'ltr';
+      value.textContent = wallet.value;
+      info.append(label, value);
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'btn btn-secondary btn-sm support-wallet-copy';
+      copyBtn.dataset.walletId = wallet.id;
+      copyBtn.setAttribute('aria-label', `نسخ رقم ${wallet.label}`);
+      copyBtn.textContent = 'نسخ';
+      item.append(info, copyBtn);
+      els.supportWallets.append(item);
+    }
+  }
+}
+
+function initSupportUi() {
+  const data = supportData;
+  const entryPoints = [els.landingSupportBtn, els.supportOpenBtn, els.footerSupportLink];
+  if (!data.hasContent) {
+    for (const node of entryPoints) if (node) node.hidden = true;
+    if (els.supportCard) els.supportCard.hidden = true;
+    return;
+  }
+
+  if (els.supportCard) els.supportCard.hidden = false;
+  for (const node of entryPoints) if (node) node.hidden = false;
+  if (els.supportCardTitle) els.supportCardTitle.textContent = data.title;
+  if (els.supportCardText) els.supportCardText.textContent = data.message;
+  renderSupportModal(data);
+}
+
+function openSupportModal(data = supportData) {
+  if (!els.supportModal || !data || !data.hasContent) return;
+  activeSupportData = data;
+  renderSupportModal(data);
+  if (els.supportMessage) hideFormMessage(els.supportMessage);
+  supportLastFocus = document.activeElement;
+  els.supportModal.hidden = false;
+  document.body.classList.add('has-support-modal');
+  if (els.supportCloseBtn) els.supportCloseBtn.focus({ preventScroll: true });
+}
+
+function closeSupportModal() {
+  if (!els.supportModal || els.supportModal.hidden) return;
+  els.supportModal.hidden = true;
+  document.body.classList.remove('has-support-modal');
+  if (
+    supportLastFocus &&
+    document.contains(supportLastFocus) &&
+    !supportLastFocus.hidden &&
+    typeof supportLastFocus.focus === 'function'
+  ) {
+    supportLastFocus.focus({ preventScroll: true });
+  }
+  supportLastFocus = null;
+}
+
+async function copySupportWallet(wallet) {
+  try {
+    await copyTextToClipboard(wallet.value);
+    if (els.supportMessage) {
+      showFormMessage(els.supportMessage, `تم نسخ رقم ${wallet.label}`, 'success');
+    }
+    showToast('تم نسخ الرقم', 'success');
+  } catch {
+    if (els.supportMessage) {
+      showFormMessage(els.supportMessage, 'مش قادر أنسخ الرقم، انسخه يدويًا', 'error');
+    }
+  }
+}
+
+function handleSupportWalletsClick(event) {
+  const button = event.target.closest('button[data-wallet-id]');
+  if (!button) return;
+  const wallet = activeSupportData.wallets.find((item) => item.id === button.dataset.walletId);
+  if (wallet) void copySupportWallet(wallet);
+}
+
 async function handleShareNative() {
   if (typeof navigator.share !== 'function') return;
   try {
@@ -3845,10 +4103,23 @@ function bindEvents() {
     deferredInstallPrompt = event;
     if (els.installModal && !els.installModal.hidden) setInstallCase(currentInstallCase());
   });
+
+  // Support / donation sheet (landing CTA, home card and footer link)
+  if (els.landingSupportBtn) els.landingSupportBtn.addEventListener('click', () => openSupportModal());
+  if (els.supportOpenBtn) els.supportOpenBtn.addEventListener('click', () => openSupportModal());
+  if (els.footerSupportLink) els.footerSupportLink.addEventListener('click', () => openSupportModal());
+  if (els.supportCloseBtn) els.supportCloseBtn.addEventListener('click', closeSupportModal);
+  if (els.supportWallets) els.supportWallets.addEventListener('click', handleSupportWalletsClick);
+  if (els.supportModal) {
+    els.supportModal.addEventListener('click', (event) => {
+      if (event.target.closest('[data-support-close]')) closeSupportModal();
+    });
+  }
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     if (els.shareModal && !els.shareModal.hidden) closeShareModal();
     if (els.installModal && !els.installModal.hidden) closeInstallModal();
+    if (els.supportModal && !els.supportModal.hidden) closeSupportModal();
   });
   els.logoutBtn.addEventListener('click', handleLogout);
   els.retryChannelsBtn.addEventListener('click', restartChannelsSubscription);
@@ -3933,6 +4204,18 @@ function bindEvents() {
     const fieldName = event.target && event.target.name;
     if (fieldName) clearChannelFieldError(fieldName);
   });
+  if (els.channelSupportAddWallet) {
+    els.channelSupportAddWallet.addEventListener('click', () => {
+      const row = appendWalletRow();
+      const firstInput = row && row.querySelector('.wallet-edit-label');
+      if (firstInput) firstInput.focus();
+    });
+  }
+  if (els.channelSupportWallets) {
+    els.channelSupportWallets.addEventListener('input', () => {
+      clearChannelFieldError('supportWallets');
+    });
+  }
   els.adminChannelsList.addEventListener('click', handleAdminListClick);
   els.adminRetryChannelsBtn.addEventListener('click', restartChannelsSubscription);
   if (els.adminBansList) els.adminBansList.addEventListener('click', handleAdminBansClick);
@@ -3968,6 +4251,7 @@ async function init() {
   updateOnlineStatus();
   registerServiceWorker();
   updateInstallUi();
+  initSupportUi();
 
   try {
     backend = await createBackend();

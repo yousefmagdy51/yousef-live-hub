@@ -850,6 +850,43 @@ body[data-theme='light'] .update-banner {
   grid-column: 1 / -1;
 }
 
+.field-label-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.field-label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-soft);
+}
+
+.channel-support-wallets {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.wallet-edit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) auto;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.wallet-edit-row input {
+  min-width: 0;
+}
+
+.wallet-edit-remove {
+  padding-inline: 0.65rem;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
 .form-message {
   padding: 0.6rem 0.8rem;
   border-radius: 12px;
@@ -1230,6 +1267,51 @@ body[data-theme='light'] .update-banner {
   border-color: color-mix(in srgb, var(--live) 35%, var(--border));
 }
 
+/* Channel cards that also have their own support link/wallets */
+.channel-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.channel-item > .channel-card {
+  flex: 1;
+}
+
+.channel-support-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.52rem 0.8rem;
+  border: 1px solid color-mix(in srgb, #fb7185 38%, var(--border));
+  border-radius: 16px;
+  background: color-mix(in srgb, #fb7185 10%, var(--surface));
+  color: var(--text);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+
+.channel-support-btn svg {
+  flex: none;
+  color: #fb7185;
+}
+
+.channel-support-btn:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, #fb7185 58%, var(--border));
+  background: color-mix(in srgb, #fb7185 18%, var(--surface));
+}
+
+.channel-support-btn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
 /* ---------- Admin ---------- */
 
 .admin-layout {
@@ -1417,6 +1499,20 @@ body[data-theme='light'] .update-banner {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem 1.1rem;
+}
+
+.footer-link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-soft);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.footer-link-btn:hover {
+  color: var(--brand);
 }
 
 .toast {
@@ -2004,6 +2100,24 @@ body[data-theme='light'] .update-banner {
   color: var(--home-ink);
 }
 
+.home-screen .channel-item {
+  gap: 0.5rem;
+}
+
+.home-screen .channel-support-btn {
+  border-radius: 18px;
+  border-color: color-mix(in srgb, #fb7185 36%, var(--home-border));
+  background: var(--home-glass);
+  color: var(--home-ink);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.home-screen .channel-support-btn:hover {
+  border-color: color-mix(in srgb, #fb7185 58%, var(--home-border));
+  background: var(--home-glass-strong);
+}
+
 .home-screen .card-watermark {
   left: -14px;
   bottom: -18px;
@@ -2094,6 +2208,72 @@ body[data-theme='light'] .update-banner {
 
 .home-screen .tournament-card-actions .btn-secondary:hover {
   background: var(--home-glass-strong);
+}
+
+/* Support / donation card on the home screen */
+
+.home-screen .support-card {
+  position: relative;
+  gap: 0.9rem;
+  padding: 1.05rem 1.05rem 1.1rem;
+  border-radius: 24px;
+  border: 1px solid color-mix(in srgb, #fb7185 36%, var(--home-border));
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(251, 113, 133, 0.26), transparent 55%),
+    radial-gradient(100% 120% at 100% 100%, rgba(244, 63, 94, 0.16), transparent 60%),
+    linear-gradient(150deg, var(--home-surface-2), var(--home-surface));
+  box-shadow: var(--home-shadow);
+  overflow: hidden;
+}
+
+.home-screen .support-card-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.8rem;
+}
+
+.home-screen .support-card-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  color: #ffffff;
+  background: linear-gradient(140deg, #fb7185 0%, #e11d48 60%, #9f1239 100%);
+  box-shadow: 0 12px 24px -8px rgba(225, 29, 72, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.home-screen .support-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.home-screen .support-card-text .section-title {
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--home-ink);
+}
+
+.home-screen .support-card-text p {
+  color: var(--home-muted);
+  font-size: 0.82rem;
+  line-height: 1.7;
+}
+
+.home-screen .support-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.home-screen .support-card-actions .btn {
+  flex: 1 1 130px;
+  padding: 0.68rem 0.9rem;
+  font-size: 0.88rem;
 }
 
 /* Account zone */
@@ -3059,3 +3239,75 @@ body.has-install-modal { overflow: hidden; }
 .install-prompt-btn { margin-bottom: 0.6rem; }
 .install-copy-btn { margin-top: 0.2rem; }
 .install-dialog .form-message { margin-top: 0.7rem; }
+
+/* Support / donation sheet (reuses the share modal layout) */
+body.has-support-modal { overflow: hidden; }
+.support-dialog { width: min(100%, 440px); }
+.support-heart {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 0.65rem;
+  border-radius: 16px;
+  color: #ffffff;
+  background: linear-gradient(140deg, #fb7185 0%, #e11d48 62%, #9f1239 100%);
+  box-shadow: 0 12px 24px -8px rgba(225, 29, 72, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.support-donate-btn { margin-bottom: 0.85rem; }
+.support-subtitle {
+  margin: 0 0 0.55rem;
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--text-soft);
+}
+.support-wallets-wrap { margin-bottom: 0.4rem; }
+.support-wallets {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 0.65rem;
+  padding: 0;
+  list-style: none;
+}
+.support-wallet {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.65rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-soft);
+}
+.support-wallet-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.support-wallet-label {
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+.support-wallet-value {
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.support-wallet .btn {
+  flex: none;
+  white-space: nowrap;
+}
+.support-cash-note { margin: 0 0 0.5rem; }
+.support-note {
+  margin: 0.65rem 0 0;
+  color: var(--text-soft);
+  font-size: 0.85rem;
+  line-height: 1.7;
+}
+.support-dialog .form-message { margin-top: 0.7rem; }

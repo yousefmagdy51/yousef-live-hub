@@ -79,6 +79,10 @@
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3.5v11m0 0-4.2-4.2M12 14.5l4.2-4.2M4.5 20h15"/></svg>
             <span>تثبيت التطبيق</span>
           </button>
+          <button id="landing-support-btn" class="btn btn-secondary landing-support-btn" type="button" hidden>
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 20.3 4.6 13a4.7 4.7 0 0 1 0-6.7 4.7 4.7 0 0 1 6.7 0l.7.7.7-.7a4.7 4.7 0 0 1 6.7 0 4.7 4.7 0 0 1 0 6.7L12 20.3Z"/></svg>
+            <span>ادعم التطبيق</span>
+          </button>
         </div>
         <ul class="feature-list">
           <li><span class="feature-dot" aria-hidden="true"></span> حالة لايف تلقائية ويدوية</li>
@@ -256,6 +260,21 @@
         <div class="tournament-card-actions">
           <button id="tournament-open-btn" class="btn btn-primary" type="button">سجّل في البطولة</button>
           <a id="tournament-card-discord-link" class="btn btn-secondary" href="https://discord.gg/KwyqKfuC6M" target="_blank" rel="noopener noreferrer">انضم لديسكورد</a>
+        </div>
+      </section>
+
+      <section id="support-card" class="home-section support-card" aria-labelledby="support-card-title" hidden>
+        <div class="support-card-body">
+          <span class="support-card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M12 20.3 4.6 13a4.7 4.7 0 0 1 0-6.7 4.7 4.7 0 0 1 6.7 0l.7.7.7-.7a4.7 4.7 0 0 1 6.7 0 4.7 4.7 0 0 1 0 6.7L12 20.3Z"/></svg>
+          </span>
+          <div class="support-card-text">
+            <h2 id="support-card-title" class="section-title">ادعم يوسف لايف هب</h2>
+            <p id="support-card-text">لو التطبيق عجبك وحابب تساهم في استمراره وتطويره، تقدر تدعمنا من خلال رابط الدعم أو المحافظ الإلكترونية.</p>
+          </div>
+        </div>
+        <div class="support-card-actions">
+          <button id="support-open-btn" class="btn btn-primary" type="button">طرق الدعم</button>
         </div>
       </section>
 
@@ -547,6 +566,19 @@
               <input id="channel-order" name="order" type="number" inputmode="numeric" min="0" max="999" step="1" placeholder="0" required aria-describedby="err-channel-order">
               <p class="field-error" id="err-channel-order" data-error-for="order" hidden></p>
             </div>
+            <div class="field field-wide">
+              <label for="channel-support-url">رابط دعم القناة <span class="optional">(اختياري — رابط دونيشن https)</span></label>
+              <input id="channel-support-url" name="supportDonationUrl" type="url" inputmode="url" dir="ltr" autocomplete="off" placeholder="https://..." aria-describedby="err-channel-support-url">
+              <p class="field-error" id="err-channel-support-url" data-error-for="supportDonationUrl" hidden></p>
+            </div>
+            <div class="field field-wide">
+              <div class="field-label-row">
+                <span class="field-label">محافظ دعم القناة <span class="optional">(اختياري — فودافون كاش / اورنج كاش / إنستاباي...)</span></span>
+                <button id="channel-support-add-wallet" class="btn btn-ghost btn-sm" type="button">+ إضافة محفظة</button>
+              </div>
+              <div id="channel-support-wallets" class="channel-support-wallets"></div>
+              <p class="field-error" id="err-channel-support-wallets" data-error-for="supportWallets" hidden></p>
+            </div>
           </div>
           <div class="form-actions">
             <button id="channel-submit" class="btn btn-primary" type="submit">إضافة القناة</button>
@@ -640,6 +672,7 @@
     <div class="container-wide footer-inner">
       <span>© 2026 Yousef Live Hub</span>
       <div class="footer-links">
+        <button id="footer-support-link" class="footer-link-btn" type="button" hidden>ادعم التطبيق</button>
         <a href="privacy.html">سياسة الخصوصية</a>
         <a href="terms.html">شروط الاستخدام</a>
       </div>
@@ -719,6 +752,27 @@
       <p class="install-note" data-install-case="menu" hidden>على الكمبيوتر: من Chrome أو Edge هتلاقي أيقونة التثبيت في شريط العنوان، أو من القائمة ⋮ ← «تثبيت التطبيق».</p>
       <button id="install-copy-btn" class="btn btn-secondary btn-block install-copy-btn" type="button">نسخ لينك التطبيق</button>
       <p id="install-message" class="form-message" role="status" aria-live="polite" hidden></p>
+    </div>
+  </div>
+
+  <!-- Support / donation sheet: donation link + copyable cash wallet numbers -->
+  <div id="support-modal" class="share-modal support-modal" hidden>
+    <div class="share-backdrop" data-support-close></div>
+    <div class="share-dialog support-dialog" role="dialog" aria-modal="true" aria-labelledby="support-title" aria-describedby="support-desc">
+      <button id="support-close-btn" class="share-close-btn" type="button" aria-label="إغلاق" title="إغلاق">×</button>
+      <span class="support-heart" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M12 20.3 4.6 13a4.7 4.7 0 0 1 0-6.7 4.7 4.7 0 0 1 6.7 0l.7.7.7-.7a4.7 4.7 0 0 1 6.7 0 4.7 4.7 0 0 1 0 6.7L12 20.3Z"/></svg>
+      </span>
+      <h2 id="support-title" class="share-title">ادعم يوسف لايف هب</h2>
+      <p id="support-desc" class="share-desc muted"></p>
+      <a id="support-donate-link" class="btn btn-primary btn-block support-donate-btn" target="_blank" rel="noopener noreferrer" hidden></a>
+      <div id="support-wallets-wrap" class="support-wallets-wrap" hidden>
+        <h3 class="support-subtitle">الدعم كاش</h3>
+        <ul id="support-wallets" class="support-wallets"></ul>
+        <p class="install-note support-cash-note">اضغط «نسخ» عشان تنقل الرقم وتحوّل عليه من محفظتك.</p>
+      </div>
+      <p id="support-note" class="support-note" hidden></p>
+      <p id="support-message" class="form-message" role="status" aria-live="polite" hidden></p>
     </div>
   </div>
 

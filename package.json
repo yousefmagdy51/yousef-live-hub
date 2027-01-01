@@ -1,12 +1,12 @@
 {
   "name": "yousef-live-hub",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "private": true,
   "description": "Yousef Live Hub - professional PWA and native-ready app for content creators' channels and live status",
   "type": "module",
   "scripts": {
-    "test": "node --test tests/validate.test.mjs tests/merge.test.mjs tests/check-live.test.mjs tests/live-notify.test.mjs tests/default-channels.test.mjs tests/tournament.test.mjs tests/worker.test.mjs",
-    "test:unit": "node --test tests/validate.test.mjs tests/merge.test.mjs tests/check-live.test.mjs tests/live-notify.test.mjs tests/default-channels.test.mjs tests/tournament.test.mjs tests/worker.test.mjs",
+    "test": "node --test tests/validate.test.mjs tests/merge.test.mjs tests/check-live.test.mjs tests/live-notify.test.mjs tests/default-channels.test.mjs tests/tournament.test.mjs tests/support.test.mjs tests/worker.test.mjs",
+    "test:unit": "node --test tests/validate.test.mjs tests/merge.test.mjs tests/check-live.test.mjs tests/live-notify.test.mjs tests/default-channels.test.mjs tests/tournament.test.mjs tests/support.test.mjs tests/worker.test.mjs",
     "test:e2e": "playwright test",
     "serve": "node tests/serve.mjs",
     "assets:generate": "node scripts/generate-assets.mjs",

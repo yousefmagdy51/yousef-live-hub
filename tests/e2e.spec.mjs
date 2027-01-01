@@ -120,7 +120,13 @@ const emptyLive = () => ({ updatedAt: freshIso(), channels: {} });
  */
 async function setupApp(
   page,
-  { seed = {}, live = emptyLive(), defaultChannels = false, tournamentWebhook = '' } = {}
+  {
+    seed = {},
+    live = emptyLive(),
+    defaultChannels = false,
+    tournamentWebhook = '',
+    supportConfig = {},
+  } = {}
 ) {
   await page.addInitScript(installFakeBackend, seed);
   if (!defaultChannels) {
@@ -143,6 +149,13 @@ async function setupApp(
       status: 200,
       contentType: 'text/javascript; charset=utf-8',
       body: `export const tournamentConfig = Object.freeze(${JSON.stringify(config)});`,
+    });
+  });
+  await page.route('**/support-config.js', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/javascript; charset=utf-8',
+      body: `export const supportConfig = Object.freeze(${JSON.stringify(supportConfig)});`,
     });
   });
   let payload = live;
@@ -2460,4 +2473,337 @@ test('install buttons stay hidden when the app is already running standalone', a
   await expect(page.locator('#landing-install-btn')).toBeHidden();
   await loginAs(page, USER);
   await expect(page.locator('#install-open-btn')).toBeHidden();
+});
+
+// ---------------------------------------------------------------------------
+// Support / donation sheet (v2.7)
+// ---------------------------------------------------------------------------
+
+const SUPPORT_TEST_CONFIG = {
+  title: 'ادعم يوسف لايف هب',
+  message: 'لو التطبيق عجبك ساعدنا نكمّل.',
+  note: 'أي دعم ولو بسيط بيفرق معانا.',
+  donationLabel: 'تبرع من هنا',
+  donationUrl: 'https://example.com/donate/yousef',
+  wallets: [
+    { id: 'vodafone-cash', label: 'فودافون كاش', value: '01012345678' },
+    { id: 'orange-cash', label: 'اورنج كاش', value: '01298765432' },
+  ],
+};
+
+test('support UI stays hidden when no donation link or wallets are configured', async ({ page }) => {
+  await setupApp(page, {
+    seed: { users: [USER], channels: [YT_CHANNEL] },
+    supportConfig: {
+      donationUrl: 'http://insecure.example/donate',
+      wallets: [{ id: 'vodafone-cash', label: 'فودافون كاش', value: '' }],
+    },
+  });
+  await page.goto('/');
+
+  await expect(page.locator('#landing-support-btn')).toBeHidden();
+  await expect(page.locator('#footer-support-link')).toBeHidden();
+  await expect(page.locator('#support-card')).toBeHidden();
+
+  await loginAs(page, USER);
+  await expect(page.locator('#support-card')).toBeHidden();
+});
+
+test('support sheet shows the donation link and copyable cash wallets', async ({ page }) => {
+  await setupApp(page, {
+    seed: { users: [USER], channels: [YT_CHANNEL] },
+    supportConfig: SUPPORT_TEST_CONFIG,
+  });
+  await page.goto('/');
+
+  await page.evaluate(() => {
+    window.__copied = '';
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          window.__copied = text;
+        },
+      },
+    });
+  });
+
+  // Landing CTA and footer link are visible when support is configured.
+  await expect(page.locator('#landing-support-btn')).toBeVisible();
+  await expect(page.locator('#footer-support-link')).toBeVisible();
+
+  await page.locator('#landing-support-btn').click();
+  await expect(page.locator('#support-modal')).toBeVisible();
+  await expect(page.locator('#support-title')).toHaveText(SUPPORT_TEST_CONFIG.title);
+  await expect(page.locator('#support-desc')).toHaveText(SUPPORT_TEST_CONFIG.message);
+  await expect(page.locator('#support-note')).toHaveText(SUPPORT_TEST_CONFIG.note);
+
+  const donateLink = page.locator('#support-donate-link');
+  await expect(donateLink).toBeVisible();
+  await expect(donateLink).toHaveText(SUPPORT_TEST_CONFIG.donationLabel);
+  await expect(donateLink).toHaveAttribute('href', SUPPORT_TEST_CONFIG.donationUrl);
+  await expect(donateLink).toHaveAttribute('target', '_blank');
+  await expect(donateLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+  const wallets = page.locator('#support-wallets .support-wallet');
+  await expect(wallets).toHaveCount(2);
+  await expect(wallets.nth(0).locator('.support-wallet-label')).toHaveText('فودافون كاش');
+  await expect(wallets.nth(0).locator('.support-wallet-value')).toHaveText('01012345678');
+  await expect(wallets.nth(1).locator('.support-wallet-label')).toHaveText('اورنج كاش');
+  await expect(wallets.nth(1).locator('.support-wallet-value')).toHaveText('01298765432');
+
+  // Copying each wallet copies its own value and reports success.
+  await wallets.nth(0).locator('.support-wallet-copy').click();
+  await expect(page.locator('#support-message')).toHaveText('تم نسخ رقم فودافون كاش');
+  await expect(page.locator('#toast')).toHaveText('تم نسخ الرقم');
+  expect(await page.evaluate(() => window.__copied)).toBe('01012345678');
+
+  await wallets.nth(1).locator('.support-wallet-copy').click();
+  await expect(page.locator('#support-message')).toHaveText('تم نسخ رقم اورنج كاش');
+  expect(await page.evaluate(() => window.__copied)).toBe('01298765432');
+
+  // Escape closes the sheet; the footer link opens it again.
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#support-modal')).toBeHidden();
+  await page.locator('#footer-support-link').click();
+  await expect(page.locator('#support-modal')).toBeVisible();
+  await page.locator('#support-close-btn').click();
+  await expect(page.locator('#support-modal')).toBeHidden();
+
+  // Tapping the backdrop also closes it.
+  await page.locator('#footer-support-link').click();
+  await expect(page.locator('#support-modal')).toBeVisible();
+  await page.locator('#support-modal [data-support-close]').click({ position: { x: 4, y: 4 } });
+  await expect(page.locator('#support-modal')).toBeHidden();
+});
+
+test('signed-in users see the support card on the home screen and invalid entries stay hidden', async ({ page }) => {
+  await setupApp(page, {
+    seed: { users: [USER], channels: [YT_CHANNEL] },
+    supportConfig: {
+      donationUrl: '',
+      donationLabel: 'تبرع للتطبيق',
+      wallets: [
+        { id: 'vodafone-cash', label: 'فودافون كاش', value: '01012345678' },
+        { id: 'orange-cash', label: 'اورنج كاش', value: '' },
+      ],
+    },
+  });
+  await page.goto('/');
+  await loginAs(page, USER);
+
+  await expect(page.locator('#support-card')).toBeVisible();
+  await expect(page.locator('#support-card-title')).toHaveText('ادعم يوسف لايف هب');
+  await page.locator('#support-open-btn').click();
+  await expect(page.locator('#support-modal')).toBeVisible();
+
+  // No valid donation link: the donate button stays hidden.
+  await expect(page.locator('#support-donate-link')).toBeHidden();
+  // Only the complete wallet is rendered.
+  const wallets = page.locator('#support-wallets .support-wallet');
+  await expect(wallets).toHaveCount(1);
+  await expect(wallets.nth(0).locator('.support-wallet-label')).toHaveText('فودافون كاش');
+  await expect(wallets.nth(0).locator('.support-wallet-value')).toHaveText('01012345678');
+  await expect(page.locator('#support-wallets-wrap')).toBeVisible();
+
+  // Without a note, the note paragraph stays hidden.
+  await expect(page.locator('#support-note')).toBeHidden();
+});
+
+test('support sheet hides the cash section when only a donation link is configured', async ({ page }) => {
+  await setupApp(page, {
+    seed: { users: [USER], channels: [YT_CHANNEL] },
+    supportConfig: {
+      donationLabel: 'ادعمنا على Ko-fi',
+      donationUrl: 'https://ko-fi.com/yousef',
+      wallets: [],
+    },
+  });
+  await page.goto('/');
+  await page.locator('#landing-support-btn').click();
+  await expect(page.locator('#support-modal')).toBeVisible();
+  await expect(page.locator('#support-donate-link')).toBeVisible();
+  await expect(page.locator('#support-donate-link')).toHaveText('ادعمنا على Ko-fi');
+  await expect(page.locator('#support-donate-link')).toHaveAttribute('href', 'https://ko-fi.com/yousef');
+  await expect(page.locator('#support-wallets-wrap')).toBeHidden();
+  await expect(page.locator('#support-wallets .support-wallet')).toHaveCount(0);
+});
+
+// ---------------------------------------------------------------------------
+// Per-channel support (donation link + wallets configured on each channel)
+// ---------------------------------------------------------------------------
+
+const SUPPORTED_CHANNEL = {
+  id: 'ch-supported',
+  name: 'قناة Ci9.Joe',
+  platform: 'facebook',
+  url: 'https://www.facebook.com/ci9.joe',
+  order: 5,
+  supportDonationUrl: 'https://example.com/donate/ci9',
+  supportWallets: [
+    { label: 'فودافون كاش', value: '01099998888' },
+    { label: 'إنستاباي', value: 'ci9@instapay' },
+  ],
+};
+
+test('channels with support show a support button and their own sheet for guests and users', async ({ page }) => {
+  await setupApp(page, {
+    seed: { users: [USER], channels: [SUPPORTED_CHANNEL, YT_CHANNEL] },
+  });
+  await page.goto('/');
+
+  // App-level support stays hidden (empty supportConfig in tests); only the
+  // channel that has support fields gets a button.
+  await expect(page.locator('#landing-support-btn')).toBeHidden();
+  await expect(page.locator('#public-channels-list .channel-card')).toHaveCount(2);
+  const publicSupportButtons = page.locator('#public-channels-list .channel-support-btn');
+  await expect(publicSupportButtons).toHaveCount(1);
+  await expect(publicSupportButtons.first()).toBeVisible();
+
+  await publicSupportButtons.first().click();
+  await expect(page.locator('#support-modal')).toBeVisible();
+  await expect(page.locator('#support-title')).toHaveText('ادعم قناة Ci9.Joe');
+  await expect(page.locator('#support-desc')).toContainText('لو القناة عجبتك');
+  await expect(page.locator('#support-donate-link')).toBeVisible();
+  await expect(page.locator('#support-donate-link')).toHaveText('تبرع للقناة');
+  await expect(page.locator('#support-donate-link')).toHaveAttribute('href', 'https://example.com/donate/ci9');
+  await expect(page.locator('#support-donate-link')).toHaveAttribute('target', '_blank');
+  await expect(page.locator('#support-donate-link')).toHaveAttribute('rel', 'noopener noreferrer');
+  const wallets = page.locator('#support-wallets .support-wallet');
+  await expect(wallets).toHaveCount(2);
+  await expect(wallets.nth(0).locator('.support-wallet-label')).toHaveText('فودافون كاش');
+  await expect(wallets.nth(0).locator('.support-wallet-value')).toHaveText('01099998888');
+  await expect(wallets.nth(1).locator('.support-wallet-label')).toHaveText('إنستاباي');
+  await expect(wallets.nth(1).locator('.support-wallet-value')).toHaveText('ci9@instapay');
+
+  await page.evaluate(() => {
+    window.__copied = '';
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          window.__copied = text;
+        },
+      },
+    });
+  });
+  await wallets.nth(1).locator('.support-wallet-copy').click();
+  await expect(page.locator('#support-message')).toHaveText('تم نسخ رقم إنستاباي');
+  await expect(page.locator('#toast')).toHaveText('تم نسخ الرقم');
+  expect(await page.evaluate(() => window.__copied)).toBe('ci9@instapay');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#support-modal')).toBeHidden();
+
+  // Signed-in users get the same per-channel button under the home channel card.
+  await loginAs(page, USER);
+  const homeSupportButtons = page.locator('#channels-list .channel-support-btn');
+  await expect(page.locator('#channels-list .channel-item')).toHaveCount(1);
+  await expect(homeSupportButtons).toHaveCount(1);
+  await expect(homeSupportButtons.first()).toBeVisible();
+  await homeSupportButtons.first().click();
+  await expect(page.locator('#support-modal')).toBeVisible();
+  await expect(page.locator('#support-title')).toHaveText('ادعم قناة Ci9.Joe');
+  await expect(page.locator('#support-wallets .support-wallet')).toHaveCount(2);
+  await page.locator('#support-close-btn').click();
+  await expect(page.locator('#support-modal')).toBeHidden();
+});
+
+test('admin can add, validate and remove per-channel support fields', async ({ page }) => {
+  await setupApp(page, { seed: { users: [ADMIN], channels: [] } });
+  await page.goto('/');
+  await loginAs(page, ADMIN);
+  await page.locator('#admin-open-btn').click();
+  await expect(page.locator('#admin-screen')).toBeVisible();
+
+  await page.locator('#channel-name').fill('قناة الداعم');
+  await page.locator('#channel-platform').selectOption('youtube');
+  await page.locator('#channel-url').fill('https://www.youtube.com/@supporter');
+  await page.locator('#channel-order').fill('7');
+
+  // Invalid support URL + half-filled wallet row are rejected.
+  await page.locator('#channel-support-url').fill('http://bad.example/donate');
+  const walletRows = page.locator('#channel-support-wallets .wallet-edit-row');
+  await expect(walletRows).toHaveCount(1);
+  await walletRows.nth(0).locator('.wallet-edit-label').fill('فودافون كاش');
+  await page.locator('#channel-submit').click();
+  await expect(page.locator('#err-channel-support-url')).toBeVisible();
+  await expect(page.locator('#err-channel-support-url')).toContainText('https://');
+  await expect(page.locator('#err-channel-support-wallets')).toBeVisible();
+  await expect(page.locator('#err-channel-support-wallets')).toContainText('اسم المحفظة والرقم');
+  let db = await readDb(page);
+  expect(Object.keys(db.channels)).toHaveLength(0);
+
+  // Fill valid support data with two wallets.
+  await page.locator('#channel-support-url').fill('https://example.com/donate/supporter');
+  await walletRows.nth(0).locator('.wallet-edit-value').fill('01011112222');
+  await page.locator('#channel-support-add-wallet').click();
+  await expect(walletRows).toHaveCount(2);
+  await walletRows.nth(1).locator('.wallet-edit-label').fill('اورنج كاش');
+  await walletRows.nth(1).locator('.wallet-edit-value').fill('01233334444');
+  await page.locator('#channel-submit').click();
+
+  await expect(page.locator('#toast')).toHaveText('تمت إضافة القناة');
+  db = await readDb(page);
+  const ids = Object.keys(db.channels);
+  expect(ids).toHaveLength(1);
+  const channelId = ids[0];
+  expect(db.channels[channelId]).toMatchObject({
+    name: 'قناة الداعم',
+    platform: 'youtube',
+    url: 'https://www.youtube.com/@supporter',
+    order: 7,
+    supportDonationUrl: 'https://example.com/donate/supporter',
+    supportWallets: [
+      { label: 'فودافون كاش', value: '01011112222' },
+      { label: 'اورنج كاش', value: '01233334444' },
+    ],
+  });
+
+  // The form resets to add mode with one empty wallet row.
+  await expect(page.locator('#channel-support-url')).toHaveValue('');
+  await expect(walletRows).toHaveCount(1);
+  await expect(walletRows.nth(0).locator('.wallet-edit-label')).toHaveValue('');
+  await expect(walletRows.nth(0).locator('.wallet-edit-value')).toHaveValue('');
+
+  // Home card shows the channel support button and opens the channel sheet.
+  await page.locator('#admin-back-btn').click();
+  await expect(page.locator('#home-screen')).toBeVisible();
+  const supportBtn = page.locator('#channels-list .channel-support-btn');
+  await expect(supportBtn).toHaveCount(1);
+  await supportBtn.click();
+  await expect(page.locator('#support-modal')).toBeVisible();
+  await expect(page.locator('#support-title')).toHaveText('ادعم قناة الداعم');
+  await expect(page.locator('#support-donate-link')).toHaveAttribute(
+    'href',
+    'https://example.com/donate/supporter'
+  );
+  await expect(page.locator('#support-wallets .support-wallet')).toHaveCount(2);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#support-modal')).toBeHidden();
+
+  // Editing prefills the support fields; clearing them removes the fields.
+  await page.locator('#admin-open-btn').click();
+  await page.locator('#admin-channels-list button[data-action="edit"]').click();
+  await expect(page.locator('#channel-support-url')).toHaveValue(
+    'https://example.com/donate/supporter'
+  );
+  await expect(walletRows).toHaveCount(2);
+  await expect(walletRows.nth(0).locator('.wallet-edit-label')).toHaveValue('فودافون كاش');
+  await expect(walletRows.nth(1).locator('.wallet-edit-value')).toHaveValue('01233334444');
+
+  await page.locator('#channel-support-url').fill('');
+  await walletRows.nth(0).locator('.wallet-edit-remove').click();
+  await expect(walletRows).toHaveCount(1);
+  await walletRows.nth(0).locator('.wallet-edit-remove').click();
+  await expect(walletRows).toHaveCount(0);
+  await page.locator('#channel-submit').click();
+  await expect(page.locator('#toast')).toHaveText('تم حفظ التعديلات');
+
+  db = await readDb(page);
+  expect(db.channels[channelId]).not.toHaveProperty('supportDonationUrl');
+  expect(db.channels[channelId]).not.toHaveProperty('supportWallets');
+
+  await page.locator('#admin-back-btn').click();
+  await expect(page.locator('#channels-list .channel-card')).toHaveCount(1);
+  await expect(page.locator('#channels-list .channel-support-btn')).toHaveCount(0);
 });

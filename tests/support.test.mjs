@@ -1,0 +1,251 @@
+// Unit tests for the public support/donation configuration normalizer.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import {
+  normalizeSupportConfig,
+  validateChannelSupport,
+  getChannelSupportView,
+  SUPPORT_DEFAULTS,
+  SUPPORT_LIMITS,
+  CHANNEL_SUPPORT_TEXT,
+} from '../scripts/lib/support.mjs';
+import { supportConfig } from '../support-config.js';
+
+test('empty support config has no content and uses safe Arabic defaults', () => {
+  const data = normalizeSupportConfig(undefined);
+  assert.equal(data.hasContent, false);
+  assert.equal(data.donationUrl, '');
+  assert.deepEqual(data.wallets, []);
+  assert.equal(data.title, SUPPORT_DEFAULTS.title);
+  assert.equal(data.message, SUPPORT_DEFAULTS.message);
+  assert.equal(data.donationLabel, SUPPORT_DEFAULTS.donationLabel);
+  assert.equal(data.note, '');
+});
+
+test('normalizes a donation link and cash wallets', () => {
+  const data = normalizeSupportConfig({
+    title: '  ساعدنا  ',
+    message: 'رسالة الدعم',
+    note: 'ملاحظة',
+    donationLabel: 'تبرع الآن',
+    donationUrl: 'https://ko-fi.com/yousef',
+    wallets: [
+      { id: 'vodafone-cash', label: 'فودافون كاش', value: '01012345678' },
+      { id: 'orange-cash', label: 'اورنج كاش', value: '01298765432' },
+    ],
+  });
+  assert.equal(data.hasContent, true);
+  assert.equal(data.title, 'ساعدنا');
+  assert.equal(data.message, 'رسالة الدعم');
+  assert.equal(data.note, 'ملاحظة');
+  assert.equal(data.donationLabel, 'تبرع الآن');
+  assert.equal(data.donationUrl, 'https://ko-fi.com/yousef');
+  assert.deepEqual(data.wallets, [
+    { id: 'vodafone-cash', label: 'فودافون كاش', value: '01012345678' },
+    { id: 'orange-cash', label: 'اورنج كاش', value: '01298765432' },
+  ]);
+});
+
+test('rejects unsafe or non-https donation links', () => {
+  for (const bad of [
+    'http://example.com/donate',
+    'javascript:alert(1)',
+    'data:text/html,hi',
+    'https://user:pass@example.com/donate',
+    'https://',
+    '/relative/path',
+    42,
+    null,
+  ]) {
+    const data = normalizeSupportConfig({ donationUrl: bad });
+    assert.equal(data.donationUrl, '', `expected rejection for ${String(bad)}`);
+    assert.equal(data.hasContent, false);
+  }
+});
+
+test('drops incomplete wallets and keeps only complete ones', () => {
+  const data = normalizeSupportConfig({
+    wallets: [
+      null,
+      { label: 'فودافون كاش', value: '' },
+      { label: '  ', value: '01000000000' },
+      { id: 'instapay', label: 'إنستاباي', value: '  name@instapay  ' },
+      'not-an-object',
+    ],
+  });
+  assert.deepEqual(data.wallets, [{ id: 'instapay', label: 'إنستاباي', value: 'name@instapay' }]);
+  assert.equal(data.hasContent, true);
+});
+
+test('makes duplicate wallet ids unique and limits the list length', () => {
+  const data = normalizeSupportConfig({
+    wallets: [
+      { id: 'cash', label: 'أول', value: '1' },
+      { id: 'cash', label: 'تاني', value: '2' },
+      { id: 'CASH!', label: 'تالت', value: '3' },
+      { label: 'بدون id', value: '4' },
+    ],
+  });
+  assert.deepEqual(
+    data.wallets.map((wallet) => wallet.id),
+    ['cash', 'cash-2', 'cash-3', 'wallet-4']
+  );
+
+  const many = Array.from({ length: SUPPORT_LIMITS.walletsMax + 5 }, (_, index) => ({
+    label: `محفظة ${index + 1}`,
+    value: `010000000${index}`,
+  }));
+  const limited = normalizeSupportConfig({ wallets: many });
+  assert.equal(limited.wallets.length, SUPPORT_LIMITS.walletsMax);
+  assert.equal(limited.wallets[0].label, 'محفظة 1');
+});
+
+test('trims and clamps overly long strings', () => {
+  const data = normalizeSupportConfig({
+    title: 'x'.repeat(SUPPORT_LIMITS.titleMax + 50),
+    message: 'm'.repeat(SUPPORT_LIMITS.messageMax + 50),
+    note: 'n'.repeat(SUPPORT_LIMITS.noteMax + 50),
+    donationLabel: 'l'.repeat(SUPPORT_LIMITS.labelMax + 50),
+    wallets: [
+      {
+        label: 'a'.repeat(SUPPORT_LIMITS.labelMax + 20),
+        value: '1'.repeat(SUPPORT_LIMITS.valueMax + 20),
+      },
+    ],
+  });
+  assert.equal(data.title.length, SUPPORT_LIMITS.titleMax);
+  assert.equal(data.message.length, SUPPORT_LIMITS.messageMax);
+  assert.equal(data.note.length, SUPPORT_LIMITS.noteMax);
+  assert.equal(data.donationLabel.length, SUPPORT_LIMITS.labelMax);
+  assert.equal(data.wallets[0].label.length, SUPPORT_LIMITS.labelMax);
+  assert.equal(data.wallets[0].value.length, SUPPORT_LIMITS.valueMax);
+});
+
+test('shipped support-config.js is safe to load and keeps secrets out', async () => {
+  assert.equal(typeof supportConfig, 'object');
+  const normalized = normalizeSupportConfig(supportConfig);
+  assert.equal(normalized.title.length > 0, true);
+  assert.equal(normalized.hasContent, true);
+  assert.deepEqual(
+    normalized.wallets.map((wallet) => [wallet.label, wallet.value]),
+    [['محفظة كاش', '01224400611']]
+  );
+  const source = await readFile(new URL('../support-config.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /AIza|GEMINI|webhook|token/i);
+});
+
+test('validateChannelSupport treats empty values as no support fields', () => {
+  const result = validateChannelSupport({
+    donationUrl: '   ',
+    wallets: [
+      { label: '', value: '' },
+      { label: '  ', value: '  ' },
+      null,
+    ],
+  });
+  assert.equal(result.valid, true);
+  assert.deepEqual(result.errors, {});
+  assert.deepEqual(result.value, {});
+});
+
+test('validateChannelSupport keeps a safe https link and complete wallets', () => {
+  const result = validateChannelSupport({
+    donationUrl: '  https://example.com/support/ci9  ',
+    wallets: [
+      { label: '  فودافون كاش ', value: ' 01012345678 ' },
+      { label: '', value: '' },
+      { label: 'إنستاباي', value: 'name@instapay' },
+    ],
+  });
+  assert.equal(result.valid, true);
+  assert.deepEqual(result.value, {
+    supportDonationUrl: 'https://example.com/support/ci9',
+    supportWallets: [
+      { label: 'فودافون كاش', value: '01012345678' },
+      { label: 'إنستاباي', value: 'name@instapay' },
+    ],
+  });
+});
+
+test('validateChannelSupport rejects unsafe donation links', () => {
+  for (const bad of [
+    'http://example.com/donate',
+    'javascript:alert(1)',
+    'https://user:pass@example.com/donate',
+    '/relative/path',
+  ]) {
+    const result = validateChannelSupport({ donationUrl: bad });
+    assert.equal(result.valid, false, `expected rejection for ${bad}`);
+    assert.equal(result.errors.supportDonationUrl, 'رابط الدعم لازم يبدأ بـ https:// ويكون صحيح');
+    assert.equal(result.value.supportDonationUrl, undefined);
+  }
+});
+
+test('validateChannelSupport rejects half-filled and oversized wallet rows', () => {
+  const missingValue = validateChannelSupport({
+    wallets: [{ label: 'فودافون كاش', value: '' }],
+  });
+  assert.equal(missingValue.valid, false);
+  assert.equal(missingValue.errors.supportWallets, 'اكتب اسم المحفظة والرقم مع بعض، أو امسح الصف');
+  assert.equal(missingValue.value.supportWallets, undefined);
+
+  const missingLabel = validateChannelSupport({
+    wallets: [{ label: '', value: '01012345678' }],
+  });
+  assert.equal(missingLabel.valid, false);
+  assert.ok(missingLabel.errors.supportWallets);
+
+  const longLabel = validateChannelSupport({
+    wallets: [{ label: 'a'.repeat(SUPPORT_LIMITS.labelMax + 1), value: '010' }],
+  });
+  assert.equal(longLabel.valid, false);
+  assert.match(longLabel.errors.supportWallets, /60/);
+
+  const longValue = validateChannelSupport({
+    wallets: [{ label: 'محفظة', value: '1'.repeat(SUPPORT_LIMITS.valueMax + 1) }],
+  });
+  assert.equal(longValue.valid, false);
+  assert.match(longValue.errors.supportWallets, /80/);
+});
+
+test('validateChannelSupport caps the number of wallets', () => {
+  const many = Array.from({ length: SUPPORT_LIMITS.walletsMax + 1 }, (_, index) => ({
+    label: `محفظة ${index + 1}`,
+    value: `010000000${index}`,
+  }));
+  const result = validateChannelSupport({ wallets: many });
+  assert.equal(result.valid, false);
+  assert.equal(result.errors.supportWallets, `أقصى عدد محافظ ${SUPPORT_LIMITS.walletsMax}`);
+  assert.equal(result.value.supportWallets.length, SUPPORT_LIMITS.walletsMax);
+});
+
+test('getChannelSupportView derives channel-specific support UI data', () => {
+  const empty = getChannelSupportView({ name: 'قناة بدون دعم' });
+  assert.equal(empty.hasContent, false);
+  assert.equal(empty.title, 'ادعم قناة بدون دعم');
+  assert.equal(empty.message, CHANNEL_SUPPORT_TEXT.message);
+  assert.equal(empty.donationLabel, CHANNEL_SUPPORT_TEXT.donationLabel);
+  assert.equal(getChannelSupportView({}).title, 'ادعم القناة');
+
+  const filled = getChannelSupportView({
+    name: 'يوتيوب',
+    supportDonationUrl: 'https://example.com/support/youtube',
+    supportWallets: [{ label: 'فودافون كاش', value: '01012345678' }],
+  });
+  assert.equal(filled.hasContent, true);
+  assert.equal(filled.title, 'ادعم يوتيوب');
+  assert.equal(filled.donationUrl, 'https://example.com/support/youtube');
+  assert.equal(filled.donationLabel, 'تبرع للقناة');
+  assert.deepEqual(
+    filled.wallets.map((wallet) => [wallet.label, wallet.value]),
+    [['فودافون كاش', '01012345678']]
+  );
+
+  const invalid = getChannelSupportView({
+    name: 'قناة',
+    supportDonationUrl: 'http://insecure.example',
+    supportWallets: [{ label: 'فودافون كاش', value: '' }],
+  });
+  assert.equal(invalid.hasContent, false);
+});

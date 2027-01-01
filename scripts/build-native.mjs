@@ -17,6 +17,7 @@ const FILES = [
   'config.js',
   'default-channels.mjs',
   'tournament-config.js',
+  'support-config.js',
   'theme-init.js',
   'manifest.json',
   'privacy.html',
