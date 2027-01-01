@@ -127,7 +127,8 @@ test('trims and clamps overly long strings', () => {
 test('shipped support-config.js is safe to load and keeps secrets out', async () => {
   assert.equal(typeof supportConfig, 'object');
   const normalized = normalizeSupportConfig(supportConfig);
-  assert.equal(normalized.title.length > 0, true);
+  assert.equal(normalized.name, 'يوسف مجدي');
+  assert.equal(normalized.title, 'ادعم يوسف مجدي');
   assert.equal(normalized.hasContent, true);
   assert.deepEqual(
     normalized.wallets.map((wallet) => [wallet.label, wallet.value]),
@@ -263,7 +264,7 @@ test('validateAppSupport accepts empty fields (hides support) and trims values',
   });
   assert.equal(empty.valid, true);
   assert.deepEqual(empty.errors, {});
-  assert.deepEqual(empty.value, { donationUrl: '', wallets: [] });
+  assert.deepEqual(empty.value, { name: '', donationUrl: '', wallets: [] });
 
   const filled = validateAppSupport({
     donationUrl: '  https://example.com/donate/app  ',
@@ -276,12 +277,33 @@ test('validateAppSupport accepts empty fields (hides support) and trims values',
   assert.equal(filled.valid, true);
   assert.deepEqual(filled.errors, {});
   assert.deepEqual(filled.value, {
+    name: '',
     donationUrl: 'https://example.com/donate/app',
     wallets: [
       { label: 'يوسف مجدي', value: '01012345678' },
       { label: 'أحمد', value: '01298765432' },
     ],
   });
+});
+
+test('slot name drives the support title and is validated', () => {
+  const named = normalizeSupportConfig({ name: '  محمد علي  ', title: 'عنوان قديم' });
+  assert.equal(named.name, 'محمد علي');
+  assert.equal(named.title, 'ادعم محمد علي');
+  assert.equal(normalizeSupportConfig({ name: '   ' }).title, SUPPORT_DEFAULTS.title);
+
+  const valid = validateAppSupport({ name: '  يوسف مجدي  ' });
+  assert.equal(valid.valid, true);
+  assert.equal(valid.value.name, 'يوسف مجدي');
+
+  const tooLong = validateAppSupport({ name: 'a'.repeat(SUPPORT_LIMITS.nameMax + 1) });
+  assert.equal(tooLong.valid, false);
+  assert.equal(tooLong.errors.name, APP_SUPPORT_ERRORS.nameMax);
+  assert.equal(tooLong.value.name, '');
+
+  const trimmed = validateAppSupport({ name: 'x'.repeat(SUPPORT_LIMITS.nameMax) });
+  assert.equal(trimmed.valid, true);
+  assert.equal(trimmed.value.name.length, SUPPORT_LIMITS.nameMax);
 });
 
 test('validateAppSupport accepts cash entries with an empty donation link', () => {
@@ -291,6 +313,7 @@ test('validateAppSupport accepts cash entries with an empty donation link', () =
   });
   assert.equal(result.valid, true);
   assert.deepEqual(result.value, {
+    name: '',
     donationUrl: '',
     wallets: [{ label: 'يوسف مجدي', value: '01224400611' }],
   });

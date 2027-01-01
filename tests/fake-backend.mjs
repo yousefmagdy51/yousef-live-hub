@@ -584,10 +584,12 @@ export function installFakeBackend(seed = {}) {
       return () => appSupportListeners.delete(callback);
     },
 
-    async saveAppSupport({ donationUrl, wallets } = {}, adminUid, slot = 'primary') {
+    async saveAppSupport({ name = '', donationUrl, wallets } = {}, adminUid, slot = 'primary') {
       const admin = requirePermission('channels');
       if (adminUid !== admin.uid) throw fail('permission-denied');
       const docKey = slot === 'secondary' ? 'appSupport2' : 'appSupport';
+      const cleanName = String(name || '').trim();
+      if (cleanName.length > 60) throw fail('invalid-argument');
       const cleanUrl = String(donationUrl || '').trim();
       if (cleanUrl && !/^https:\/\/\S+$/i.test(cleanUrl)) throw fail('invalid-argument');
       if (cleanUrl.length > 500) throw fail('invalid-argument');
@@ -600,6 +602,7 @@ export function installFakeBackend(seed = {}) {
         throw fail('invalid-argument');
       }
       db[docKey] = {
+        name: cleanName,
         donationUrl: cleanUrl,
         wallets: cleanWallets,
         updatedAt: new Date().toISOString(),

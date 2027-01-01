@@ -8,6 +8,9 @@
 //    admin dashboard (validateAppSupport); it overrides the static fallback when present.
 // 3. Optional extra app-wide support saved in `appSettings/support-2` using the
 //    same validation; it starts empty and is hidden until filled.
+//    Both app-wide docs store an optional `name` (slot/owner name) used for the
+//    card and sheet title ("ادعم <name>"); when absent the app falls back to
+//    the first cash wallet owner's name.
 // 4. Per-channel support stored on each channel as optional `supportDonationUrl`
 //    and `supportWallets` fields (validateChannelSupport + getChannelSupportView).
 
@@ -17,12 +20,14 @@ export const SUPPORT_LIMITS = Object.freeze({
   titleMax: 120,
   messageMax: 400,
   noteMax: 400,
+  nameMax: 60,
   labelMax: 60,
   valueMax: 80,
   walletsMax: 12,
 });
 
 export const SUPPORT_DEFAULTS = Object.freeze({
+  name: '',
   title: 'ادعم يوسف لايف هب',
   message:
     'لو التطبيق عجبك وحابب تساهم في استمراره وتطويره، تقدر تدعمنا من خلال رابط الدعم أو المحافظ الإلكترونية دي:',
@@ -36,6 +41,7 @@ export const CHANNEL_SUPPORT_TEXT = Object.freeze({
 });
 
 export const APP_SUPPORT_ERRORS = Object.freeze({
+  nameMax: `اسم الخانة لازم يكون ${SUPPORT_LIMITS.nameMax} حرف على الأكثر`,
   donationUrl: 'رابط الدعم لازم يبدأ بـ https:// ويكون صحيح',
   walletMissing: 'اكتب اسم صاحب الرقم والرقم مع بعض، أو امسح الصف',
   walletLabelMax: `اسم صاحب الرقم لازم يكون ${SUPPORT_LIMITS.labelMax} حرف على الأكثر`,
@@ -65,7 +71,10 @@ function cleanId(value, fallback) {
  */
 export function normalizeSupportConfig(raw) {
   const source = raw && typeof raw === 'object' ? raw : {};
-  const title = cleanText(source.title, SUPPORT_LIMITS.titleMax) || SUPPORT_DEFAULTS.title;
+  const name = cleanText(source.name, SUPPORT_LIMITS.nameMax);
+  const title = name
+    ? `ادعم ${name}`
+    : cleanText(source.title, SUPPORT_LIMITS.titleMax) || SUPPORT_DEFAULTS.title;
   const message =
     cleanText(source.message, SUPPORT_LIMITS.messageMax) || SUPPORT_DEFAULTS.message;
   const note = cleanText(source.note, SUPPORT_LIMITS.noteMax);
@@ -95,6 +104,7 @@ export function normalizeSupportConfig(raw) {
   }
 
   return {
+    name,
     title,
     message,
     note,
@@ -145,7 +155,14 @@ function validateWalletRows(rawWallets, messages) {
 export function validateAppSupport(input) {
   const source = input && typeof input === 'object' ? input : {};
   const errors = {};
-  const value = { donationUrl: '', wallets: [] };
+  const value = { name: '', donationUrl: '', wallets: [] };
+
+  const rawName = typeof source.name === 'string' ? source.name.trim() : '';
+  if (rawName.length > SUPPORT_LIMITS.nameMax) {
+    errors.name = APP_SUPPORT_ERRORS.nameMax;
+  } else {
+    value.name = rawName;
+  }
 
   const rawUrl = typeof source.donationUrl === 'string' ? source.donationUrl.trim() : '';
   if (rawUrl) {

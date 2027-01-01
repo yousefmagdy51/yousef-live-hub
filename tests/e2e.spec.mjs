@@ -2722,6 +2722,7 @@ test('admin edits app support settings: donation link, cash number and owner nam
   await loginAs(page, ADMIN);
   await page.locator('#admin-open-btn').click();
   await expect(page.locator('#admin-support-panel')).toBeVisible();
+  await expect(page.locator('#app-support-name')).toHaveValue('يوسف مجدي');
   await expect(page.locator('#app-support-url')).toHaveValue('');
 
   // The cash row is prefilled from support-config.js with owner name + number fields.
@@ -2759,6 +2760,7 @@ test('admin edits app support settings: donation link, cash number and owner nam
   await expect(page.locator('#admin-support-message')).toHaveText('تم حفظ إعدادات الدعم');
   db = await readDb(page);
   expect(db.appSupport).toMatchObject({
+    name: 'يوسف مجدي',
     donationUrl: '',
     wallets: [
       { label: 'يوسف مجدي', value: '01224400611' },
@@ -2833,6 +2835,7 @@ test('admin edits app support settings: donation link, cash number and owner nam
 
 test('second app support slot starts empty and is ready for a cash number or donation link', async ({ page }) => {
   const STATIC_SUPPORT = {
+    name: 'يوسف مجدي',
     title: 'ادعم يوسف لايف هب',
     message: 'لو التطبيق عجبك ساعدنا نكمّل.',
     note: 'أي دعم بيفرق.',
@@ -2846,14 +2849,20 @@ test('second app support slot starts empty and is ready for a cash number or don
   });
   await page.goto('/');
 
-  // Guests get the primary support from support-config.js; no second card.
+  // Guests get the primary support from support-config.js named after its owner; no second card.
   await expect(page.locator('#landing-support-btn')).toBeVisible();
+  await page.locator('#landing-support-btn').click();
+  await expect(page.locator('#support-title')).toHaveText('ادعم يوسف مجدي');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#support-modal')).toBeHidden();
 
   await loginAs(page, ADMIN);
   await page.locator('#admin-open-btn').click();
   await expect(page.locator('#admin-support-panel-2')).toBeVisible();
+  await expect(page.locator('#app-support-name')).toHaveValue('يوسف مجدي');
 
-  // The extra panel is ready with a blank URL and one blank cash row.
+  // The extra panel is ready with a blank name, URL and one blank cash row.
+  await expect(page.locator('#app-support-name-2')).toHaveValue('');
   await expect(page.locator('#app-support-url-2')).toHaveValue('');
   const rows2 = page.locator('#app-support-wallets-2 .wallet-edit-row');
   await expect(rows2).toHaveCount(1);
@@ -2887,18 +2896,23 @@ test('second app support slot starts empty and is ready for a cash number or don
   db = await readDb(page);
   expect(db.appSupport).toBeNull();
   expect(db.appSupport2).toMatchObject({
+    name: '',
     donationUrl: '',
     wallets: [{ label: 'محمد علي', value: '01011112222' }],
     updatedBy: ADMIN.uid,
   });
 
-  // Signed-in home shows the second support card directly beneath the first.
+  // Signed-in home shows the second card directly beneath the first, named
+  // after its own settings: first "ادعم يوسف مجدي", second "ادعم محمد علي".
   await page.locator('#admin-back-btn').click();
   await expect(page.locator('#support-card')).toBeVisible();
   await expect(page.locator('#support-card-2')).toBeVisible();
   await expect(page.locator('#support-card + #support-card-2')).toHaveCount(1);
+  await expect(page.locator('#support-card-title')).toHaveText('ادعم يوسف مجدي');
+  await expect(page.locator('#support-card-title-2')).toHaveText('ادعم محمد علي');
   await page.locator('#support-open-btn-2').click();
   await expect(page.locator('#support-modal')).toBeVisible();
+  await expect(page.locator('#support-title')).toHaveText('ادعم محمد علي');
   await expect(page.locator('#support-donate-link')).toBeHidden();
   let wallets = page.locator('#support-wallets .support-wallet');
   await expect(wallets).toHaveCount(1);
@@ -2910,6 +2924,7 @@ test('second app support slot starts empty and is ready for a cash number or don
   // Guests still get the primary support from support-config.js.
   await logout(page);
   await page.locator('#landing-support-btn').click();
+  await expect(page.locator('#support-title')).toHaveText('ادعم يوسف مجدي');
   wallets = page.locator('#support-wallets .support-wallet');
   await expect(wallets).toHaveCount(1);
   await expect(wallets.nth(0).locator('.support-wallet-label')).toHaveText('يوسف مجدي');
@@ -2917,24 +2932,31 @@ test('second app support slot starts empty and is ready for a cash number or don
   await page.keyboard.press('Escape');
   await expect(page.locator('#support-modal')).toBeHidden();
 
-  // Add a donation link to the second slot; it shows in the second card's sheet.
+  // Add a slot name + donation link to the second slot; the name in settings
+  // replaces the wallet-derived title on the second card and its sheet.
   await loginAs(page, ADMIN);
   await page.locator('#admin-open-btn').click();
   await expect(rows2).toHaveCount(1);
+  await expect(page.locator('#app-support-name-2')).toHaveValue('محمد علي');
+  await page.locator('#app-support-name-2').fill('mogrem');
   await page.locator('#app-support-url-2').fill('https://example.com/donate/extra');
   await page.locator('#admin-support-submit-2').click();
   await expect(page.locator('#toast')).toHaveText('تم حفظ إعدادات الدعم');
   db = await readDb(page);
+  expect(db.appSupport2.name).toBe('mogrem');
   expect(db.appSupport2.donationUrl).toBe('https://example.com/donate/extra');
   expect(db.appSupport).toBeNull();
   await page.locator('#admin-back-btn').click();
   await logout(page);
 
-  // A regular user sees both home cards and each opens its own data.
+  // A regular user sees both home cards, each named from its own settings.
   await loginAs(page, USER);
   await expect(page.locator('#support-card')).toBeVisible();
   await expect(page.locator('#support-card-2')).toBeVisible();
+  await expect(page.locator('#support-card-title')).toHaveText('ادعم يوسف مجدي');
+  await expect(page.locator('#support-card-title-2')).toHaveText('ادعم mogrem');
   await page.locator('#support-open-btn-2').click();
+  await expect(page.locator('#support-title')).toHaveText('ادعم mogrem');
   await expect(page.locator('#support-donate-link')).toBeVisible();
   await expect(page.locator('#support-donate-link')).toHaveText('تبرع للتطبيق');
   await expect(page.locator('#support-donate-link')).toHaveAttribute(
@@ -2946,18 +2968,23 @@ test('second app support slot starts empty and is ready for a cash number or don
   await expect(wallets.nth(0).locator('.support-wallet-label')).toHaveText('محمد علي');
   await page.keyboard.press('Escape');
   await expect(page.locator('#support-modal')).toBeHidden();
+  await page.locator('#support-open-btn').click();
+  await expect(page.locator('#support-title')).toHaveText('ادعم يوسف مجدي');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#support-modal')).toBeHidden();
   await logout(page);
 
   // Clearing the second slot hides only the second card; the first stays.
   await loginAs(page, ADMIN);
   await page.locator('#admin-open-btn').click();
+  await page.locator('#app-support-name-2').fill('');
   await page.locator('#app-support-url-2').fill('');
   await rows2.nth(0).locator('.wallet-edit-remove').click();
   await expect(rows2).toHaveCount(0);
   await page.locator('#admin-support-submit-2').click();
   await expect(page.locator('#toast')).toHaveText('تم حفظ إعدادات الدعم');
   db = await readDb(page);
-  expect(db.appSupport2).toMatchObject({ donationUrl: '', wallets: [] });
+  expect(db.appSupport2).toMatchObject({ name: '', donationUrl: '', wallets: [] });
   await page.locator('#admin-back-btn').click();
   await expect(page.locator('#support-card')).toBeVisible();
   await expect(page.locator('#support-card-2')).toBeHidden();
@@ -2990,6 +3017,7 @@ test('empty primary app support falls back to the second slot for landing and fo
   await expect(page.locator('#footer-support-link')).toBeVisible();
   await page.locator('#landing-support-btn').click();
   await expect(page.locator('#support-modal')).toBeVisible();
+  await expect(page.locator('#support-title')).toHaveText('ادعم محمد علي');
   await expect(page.locator('#support-donate-link')).toHaveAttribute(
     'href',
     'https://example.com/donate/second'
@@ -3004,7 +3032,9 @@ test('empty primary app support falls back to the second slot for landing and fo
   await loginAs(page, USER);
   await expect(page.locator('#support-card')).toBeHidden();
   await expect(page.locator('#support-card-2')).toBeVisible();
+  await expect(page.locator('#support-card-title-2')).toHaveText('ادعم محمد علي');
   await page.locator('#support-open-btn-2').click();
+  await expect(page.locator('#support-title')).toHaveText('ادعم محمد علي');
   await expect(page.locator('#support-donate-link')).toBeVisible();
   await expect(page.locator('#support-wallets .support-wallet')).toHaveCount(1);
 });

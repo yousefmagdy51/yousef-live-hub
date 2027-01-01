@@ -174,6 +174,7 @@ const els = {
   // Admin: app-wide support settings (donation link + cash number/owner name)
   adminSupportPanel: $('admin-support-panel'),
   adminSupportForm: $('admin-support-form'),
+  appSupportName: $('app-support-name'),
   appSupportUrl: $('app-support-url'),
   appSupportWallets: $('app-support-wallets'),
   appSupportAddWallet: $('app-support-add-wallet'),
@@ -181,6 +182,7 @@ const els = {
   adminSupportMessage: $('admin-support-message'),
   adminSupportPanel2: $('admin-support-panel-2'),
   adminSupportForm2: $('admin-support-form-2'),
+  appSupportName2: $('app-support-name-2'),
   appSupportUrl2: $('app-support-url-2'),
   appSupportWallets2: $('app-support-wallets-2'),
   appSupportAddWallet2: $('app-support-add-wallet-2'),
@@ -421,6 +423,8 @@ const APP_SUPPORT_SLOTS = Object.freeze(['primary', 'secondary']);
 const staticSupportData = normalizeSupportConfig(supportConfig);
 const staticSecondarySupportData = normalizeSupportConfig({
   ...supportConfig,
+  name: '',
+  title: 'ادعم التطبيق',
   donationUrl: '',
   wallets: [],
 });
@@ -1019,6 +1023,7 @@ async function createFirebaseBackend() {
         } else {
           const d = snap.data() || {};
           current[slot] = {
+            name: typeof d.name === 'string' ? d.name : '',
             donationUrl: typeof d.donationUrl === 'string' ? d.donationUrl : '',
             wallets: Array.isArray(d.wallets) ? d.wallets : [],
           };
@@ -1051,10 +1056,11 @@ async function createFirebaseBackend() {
       };
     },
 
-    async saveAppSupport({ donationUrl, wallets }, adminUid, slot = 'primary') {
+    async saveAppSupport({ name, donationUrl, wallets }, adminUid, slot = 'primary') {
       const docId = slot === 'secondary' ? 'support-2' : 'support';
       const ref = storeSdk.doc(db, 'appSettings', docId);
       await storeSdk.setDoc(ref, {
+        name: typeof name === 'string' ? name : '',
         donationUrl: typeof donationUrl === 'string' ? donationUrl : '',
         wallets: (Array.isArray(wallets) ? wallets : []).map((wallet) => ({
           label: typeof wallet.label === 'string' ? wallet.label : '',
@@ -2336,6 +2342,7 @@ function appSupportSlotUi(slot = 'primary') {
       variant: 'app2',
       panel: els.adminSupportPanel2,
       form: els.adminSupportForm2,
+      name: els.appSupportName2,
       url: els.appSupportUrl2,
       wallets: els.appSupportWallets2,
       addButton: els.appSupportAddWallet2,
@@ -2348,6 +2355,7 @@ function appSupportSlotUi(slot = 'primary') {
     variant: 'app',
     panel: els.adminSupportPanel,
     form: els.adminSupportForm,
+    name: els.appSupportName,
     url: els.appSupportUrl,
     wallets: els.appSupportWallets,
     addButton: els.appSupportAddWallet,
@@ -2435,11 +2443,13 @@ function showAdminSupportErrors(slot = 'primary', errors = {}) {
 
 function resetAdminSupportForm(slot = 'primary') {
   const key = normalizeAppSupportSlot(slot);
-  const { form, url } = appSupportSlotUi(key);
+  const { form, name, url } = appSupportSlotUi(key);
   if (!form) return;
   form.reset();
   clearAdminSupportErrors(key);
   hideAdminSupportMessage(key);
+  const fallbackName = supportSlots[key].wallets[0] ? supportSlots[key].wallets[0].label : '';
+  if (name) name.value = supportSlots[key].name || fallbackName || '';
   if (url) url.value = supportSlots[key].donationUrl || '';
   resetAppSupportWalletRows(key, supportSlots[key].wallets);
   adminSupportDirty[key] = false;
@@ -2455,6 +2465,7 @@ async function handleAdminSupportSubmit(slot, event) {
   const ui = appSupportSlotUi(key);
   if (adminSupportBusy[key] || !state.user || !hasAdminPermission('channels')) return;
   const result = validateAppSupport({
+    name: ui.name ? ui.name.value : '',
     donationUrl: ui.url ? ui.url.value : '',
     wallets: readAppSupportWalletRows(key),
   });
@@ -2941,7 +2952,7 @@ function registerServiceWorker() {
   else window.addEventListener('load', start, { once: true });
 }
 
-const APP_VERSION = '2.8.1';
+const APP_VERSION = '2.8.2';
 const APP_RELEASE_URL = 'https://github.com/yousefmagdy51/yousef-live-hub/releases/latest';
 
 function isNativeDesktop() {
@@ -4267,11 +4278,29 @@ async function copyInstallLink() {
 function computeAppSupportSlot(slot, docData) {
   const key = normalizeAppSupportSlot(slot);
   if (docData && typeof docData === 'object') {
-    return normalizeSupportConfig({
-      ...supportConfig,
+    const base =
+      key === 'secondary'
+        ? {
+            ...supportConfig,
+            name: '',
+            title: 'ادعم التطبيق',
+            donationUrl: '',
+            wallets: [],
+          }
+        : { ...supportConfig };
+    const data = normalizeSupportConfig({
+      ...base,
+      name: typeof docData.name === 'string' ? docData.name : '',
       donationUrl: docData.donationUrl,
       wallets: docData.wallets,
     });
+    // Each card is named after the owner set in settings. When the admin
+    // leaves the slot name empty, the first cash owner's name is used so the
+    // cards don't share the same title (e.g. "ادعم محمد علي" vs "ادعم يوسف مجدي").
+    if (!data.name && data.wallets.length > 0) {
+      return { ...data, title: `ادعم ${data.wallets[0].label}` };
+    }
+    return data;
   }
   return key === 'secondary' ? staticSecondarySupportData : staticSupportData;
 }

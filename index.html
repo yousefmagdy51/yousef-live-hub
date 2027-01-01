@@ -621,9 +621,15 @@
 
       <section id="admin-support-panel" class="panel admin-span-all" aria-labelledby="admin-support-title" hidden>
         <h2 id="admin-support-title" class="panel-title">دعم التطبيق</h2>
-        <p class="muted admin-panel-hint">الإعدادات دي بتظهر لكل الزوار والمستخدمين في زر «ادعم التطبيق» على صفحة الهبوط والفوتر والرئيسية. سيب الحقول فاضية لو مش عايز حاجة تظهر.</p>
+        <p class="muted admin-panel-hint">الإعدادات دي بتظهر لكل الزوار والمستخدمين في زر «ادعم التطبيق» على صفحة الهبوط والفوتر والرئيسية. اسم الخانة هو اللي هيظهر في عنوان بطاقة الدعم. سيب الحقول فاضية لو مش عايز حاجة تظهر.</p>
         <form id="admin-support-form" novalidate>
           <div class="form-grid">
+            <div class="field field-wide">
+              <label for="app-support-name">اسم الخانة <span class="optional">(هيظهر في عنوان بطاقة الدعم)</span></label>
+              <input id="app-support-name" name="name" type="text" maxlength="60" autocomplete="off" placeholder="مثلاً: يوسف مجدي أو mogrem" aria-describedby="err-app-support-name">
+              <p class="field-hint">لو سيبتها فاضية، هيستخدم اسم أول صاحب رقم كاش مكتوب تحت.</p>
+              <p class="field-error" id="err-app-support-name" data-error-for="name" hidden></p>
+            </div>
             <div class="field field-wide">
               <label for="app-support-url">رابط دعم التطبيق <span class="optional">(اختياري — رابط دونيشن https)</span></label>
               <input id="app-support-url" name="donationUrl" type="url" inputmode="url" dir="ltr" autocomplete="off" placeholder="https://..." aria-describedby="err-app-support-url">
@@ -647,9 +653,15 @@
 
       <section id="admin-support-panel-2" class="panel admin-span-all" aria-labelledby="admin-support-title-2" hidden>
         <h2 id="admin-support-title-2" class="panel-title">دعم التطبيق — الخانة الثانية</h2>
-        <p class="muted admin-panel-hint">خانة إضافية فاضية وجاهزة لأي رقم كاش أو رابط دونيشن تحطه فيها. لو سيبتها فاضية مش هتظهر تحت بطاقة الدعم الأولى في الرئيسية.</p>
+        <p class="muted admin-panel-hint">خانة إضافية فاضية وجاهزة لأي رقم كاش أو رابط دونيشن تحطه فيها. اسمها أو اسم صاحب أول رقم كاش هيظهر في عنوان البطاقة التانية تحت الأولى. لو سيبتها فاضية مش هتظهر في الرئيسية.</p>
         <form id="admin-support-form-2" novalidate>
           <div class="form-grid">
+            <div class="field field-wide">
+              <label for="app-support-name-2">اسم الخانة <span class="optional">(هيظهر في عنوان بطاقة الدعم)</span></label>
+              <input id="app-support-name-2" name="name" type="text" maxlength="60" autocomplete="off" placeholder="مثلاً: محمد علي أو mogrem" aria-describedby="err-app-support-name-2">
+              <p class="field-hint">لو سيبتها فاضية، هيستخدم اسم أول صاحب رقم كاش مكتوب تحت.</p>
+              <p class="field-error" id="err-app-support-name-2" data-error-for="name" hidden></p>
+            </div>
             <div class="field field-wide">
               <label for="app-support-url-2">رابط دعم التطبيق <span class="optional">(اختياري — رابط دونيشن https)</span></label>
               <input id="app-support-url-2" name="donationUrl" type="url" inputmode="url" dir="ltr" autocomplete="off" placeholder="https://..." aria-describedby="err-app-support-url-2">

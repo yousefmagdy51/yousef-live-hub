@@ -10,6 +10,10 @@
 // The app support UI stays hidden while both `donationUrl` is empty and
 // `wallets` has no complete entries, so an empty config is safe to ship.
 //
+// - name: the owner name shown in the support card and sheet title as
+//   "ادعم <name>" (e.g. "ادعم يوسف مجدي"). When the admin dashboard saves a
+//   slot without a name, the first cash owner's name is used instead; if there
+//   is no cash entry either, the default title below is kept.
 // - donationUrl: must be an absolute https:// link (PayPal, Ko-fi, Patreon,
 //   Buy Me a Coffee, a donation page, ...). Any other value is ignored.
 // - wallets: cash / mobile wallet entries. Each item needs a label (the
@@ -24,6 +28,7 @@
 // These values are public by design (they are rendered in the browser).
 
 export const supportConfig = Object.freeze({
+  name: 'يوسف مجدي',
   title: 'ادعم يوسف لايف هب',
   message:
     'لو التطبيق عجبك وحابب تساهم في استمراره وتطويره، تقدر تدعمنا من خلال رابط الدعم أو المحافظ الإلكترونية دي:',
