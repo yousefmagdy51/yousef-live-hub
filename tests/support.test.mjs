@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
   normalizeSupportConfig,
+  buildAppSupportOverview,
   validateChannelSupport,
   validateAppSupport,
   getChannelSupportView,
@@ -359,4 +360,99 @@ test('validateAppSupport rejects unsafe donation links and incomplete cash rows'
   assert.equal(capped.valid, false);
   assert.equal(capped.errors.wallets, APP_SUPPORT_ERRORS.walletsMax);
   assert.equal(capped.value.wallets.length, SUPPORT_LIMITS.walletsMax);
+});
+
+test('buildAppSupportOverview returns empty for empty slots and reuses a single slot unchanged', () => {
+  const empty = buildAppSupportOverview({}, {}, {});
+  assert.equal(empty.hasContent, false);
+
+  const primaryOnly = buildAppSupportOverview(
+    {
+      name: 'Ci9.joe',
+      donationUrl: 'https://example.com/joe',
+      wallets: [{ label: 'yousef', value: '010' }],
+    },
+    {},
+    { title: 'ادعم يوسف لايف هب', donationLabel: 'تبرع للتطبيق' },
+  );
+  assert.equal(primaryOnly.title, 'ادعم Ci9.joe');
+  assert.equal(primaryOnly.donationUrl, 'https://example.com/joe');
+  assert.equal(primaryOnly.wallets.length, 1);
+  assert.equal(primaryOnly.donateLinks, undefined);
+
+  const secondaryOnly = buildAppSupportOverview(
+    {},
+    {
+      name: 'Ci9.mogrem',
+      donationUrl: 'https://example.com/mogrem',
+      wallets: [],
+    },
+    { title: 'ادعم يوسف لايف هب' },
+  );
+  assert.equal(secondaryOnly.title, 'ادعم Ci9.mogrem');
+  assert.equal(secondaryOnly.donationUrl, 'https://example.com/mogrem');
+  assert.equal(secondaryOnly.wallets.length, 0);
+});
+
+test('buildAppSupportOverview combines both slots and surfaces the second slot donation link', () => {
+  const base = {
+    name: 'يوسف مجدي',
+    title: 'ادعم يوسف لايف هب',
+    message: 'رسالة التطبيق',
+    note: 'ملاحظة التطبيق',
+    donationLabel: 'تبرع للتطبيق',
+  };
+  const overview = buildAppSupportOverview(
+    {
+      name: 'Ci9.joe',
+      donationUrl: '',
+      wallets: [{ label: 'yousef magdy', value: '01224400611' }],
+    },
+    {
+      name: 'Ci9.mogrem',
+      donationUrl: 'https://tikalert-eg.com/mgrimci9',
+      wallets: [{ label: 'محمد', value: '01011977952' }],
+    },
+    base,
+  );
+  assert.equal(overview.hasContent, true);
+  assert.equal(overview.title, 'ادعم يوسف لايف هب');
+  assert.equal(overview.message, 'رسالة التطبيق');
+  assert.equal(overview.note, 'ملاحظة التطبيق');
+  assert.equal(overview.donationUrl, 'https://tikalert-eg.com/mgrimci9');
+  assert.equal(overview.donationLabel, 'تبرع للتطبيق');
+  assert.deepEqual(overview.donateLinks, [
+    { label: 'تبرع للتطبيق', url: 'https://tikalert-eg.com/mgrimci9' },
+  ]);
+  assert.deepEqual(
+    overview.wallets.map((wallet) => [wallet.label, wallet.value]),
+    [
+      ['yousef magdy', '01224400611'],
+      ['محمد', '01011977952'],
+    ],
+  );
+  assert.equal(new Set(overview.wallets.map((wallet) => wallet.id)).size, 2);
+});
+
+test('buildAppSupportOverview keeps both donation links and unique wallet ids when both slots collide', () => {
+  const overview = buildAppSupportOverview(
+    {
+      name: 'Ci9.joe',
+      donationUrl: 'https://example.com/joe',
+      wallets: [{ id: 'cash-wallet', label: 'yousef', value: '010' }],
+    },
+    {
+      name: 'Ci9.mogrem',
+      donationUrl: 'https://example.com/mogrem',
+      wallets: [{ id: 'cash-wallet', label: 'محمد', value: '011' }],
+    },
+    { title: 'ادعم يوسف لايف هب', donationLabel: 'تبرع للتطبيق' },
+  );
+  assert.deepEqual(overview.donateLinks, [
+    { label: 'تبرع للتطبيق', url: 'https://example.com/joe' },
+    { label: 'تبرع لـ Ci9.mogrem', url: 'https://example.com/mogrem' },
+  ]);
+  assert.equal(overview.donationUrl, 'https://example.com/joe');
+  assert.equal(overview.wallets.length, 2);
+  assert.notEqual(overview.wallets[0].id, overview.wallets[1].id);
 });

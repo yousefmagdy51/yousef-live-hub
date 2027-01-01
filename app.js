@@ -20,6 +20,7 @@ import { tournamentConfig } from './tournament-config.js';
 import { supportConfig } from './support-config.js';
 import {
   normalizeSupportConfig,
+  buildAppSupportOverview,
   validateChannelSupport,
   validateAppSupport,
   getChannelSupportView,
@@ -252,7 +253,7 @@ const els = {
   supportCloseBtn: $('support-close-btn'),
   supportTitle: $('support-title'),
   supportDesc: $('support-desc'),
-  supportDonateLink: $('support-donate-link'),
+  supportDonateLinks: $('support-donate-links'),
   supportWalletsWrap: $('support-wallets-wrap'),
   supportWallets: $('support-wallets'),
   supportNote: $('support-note'),
@@ -2998,7 +2999,7 @@ function registerServiceWorker() {
   else window.addEventListener('load', start, { once: true });
 }
 
-const APP_VERSION = '2.8.4';
+const APP_VERSION = '2.8.5';
 const APP_RELEASE_URL = 'https://github.com/yousefmagdy51/yousef-live-hub/releases/latest';
 
 function isNativeDesktop() {
@@ -4351,10 +4352,9 @@ function computeAppSupportSlot(slot, docData) {
   return key === 'secondary' ? staticSecondarySupportData : staticSupportData;
 }
 
-function defaultAppSupportSlot() {
-  if (supportSlots.primary.hasContent) return 'primary';
-  if (supportSlots.secondary.hasContent) return 'secondary';
-  return null;
+// Combined data for the landing/footer support sheet (all configured slots).
+function appSupportOverview() {
+  return buildAppSupportOverview(supportSlots.primary, supportSlots.secondary, supportConfig);
 }
 
 function applyAppSupportData(docMap) {
@@ -4370,8 +4370,11 @@ function applyAppSupportData(docMap) {
 
   // Refresh an open app-wide sheet without overwriting a per-channel sheet.
   if (activeSupportSource === 'app' && els.supportModal && !els.supportModal.hidden) {
-    const slotData = supportSlots[normalizeAppSupportSlot(activeSupportSlot)];
-    if (slotData.hasContent) {
+    const slotData =
+      activeSupportSlot === 'combined'
+        ? appSupportOverview()
+        : supportSlots[normalizeAppSupportSlot(activeSupportSlot)];
+    if (slotData && slotData.hasContent) {
       activeSupportData = slotData;
       renderSupportModal(slotData);
     } else {
@@ -4411,15 +4414,27 @@ function renderSupportModal(data) {
     els.supportNote.textContent = data.note;
     els.supportNote.hidden = !data.note;
   }
-  if (els.supportDonateLink) {
-    if (data.donationUrl) {
-      els.supportDonateLink.href = data.donationUrl;
-      els.supportDonateLink.textContent = data.donationLabel;
-      els.supportDonateLink.hidden = false;
-    } else {
-      els.supportDonateLink.removeAttribute('href');
-      els.supportDonateLink.hidden = true;
-    }
+  if (els.supportDonateLinks) {
+    const links = Array.isArray(data.donateLinks)
+      ? data.donateLinks
+      : data.donationUrl
+        ? [{ label: data.donationLabel, url: data.donationUrl }]
+        : [];
+    els.supportDonateLinks.replaceChildren(
+      ...links
+        .filter((link) => link && link.url)
+        .map((link, index) => {
+          const anchor = document.createElement('a');
+          anchor.className = 'btn btn-primary btn-block support-donate-btn';
+          if (index === 0) anchor.id = 'support-donate-link';
+          anchor.href = link.url;
+          anchor.target = '_blank';
+          anchor.rel = 'noopener noreferrer';
+          anchor.textContent = link.label;
+          return anchor;
+        }),
+    );
+    els.supportDonateLinks.hidden = els.supportDonateLinks.childElementCount === 0;
   }
   if (els.supportWalletsWrap) els.supportWalletsWrap.hidden = data.wallets.length === 0;
   if (els.supportWallets) {
@@ -4474,27 +4489,24 @@ function initSupportUi() {
     els.supportOpenBtn2
   );
 
-  const hasAnyAppSupport = Boolean(defaultAppSupportSlot());
+  const overview = appSupportOverview();
+  const hasAnyAppSupport = Boolean(overview && overview.hasContent);
   if (els.landingSupportBtn) els.landingSupportBtn.hidden = !hasAnyAppSupport;
   if (els.footerSupportLink) els.footerSupportLink.hidden = !hasAnyAppSupport;
 
-  // Keep the hidden sheet pre-filled with the first available app support
-  // slot. When the sheet is open, applyAppSupportData handles refreshing it
-  // without overwriting an open per-channel sheet.
+  // Keep the hidden sheet pre-filled with the app-wide overview (all slots).
+  // When the sheet is open, applyAppSupportData handles refreshing it without
+  // overwriting an open per-channel sheet.
   if (!els.supportModal || els.supportModal.hidden) {
-    const slot = defaultAppSupportSlot();
-    if (slot) renderSupportModal(supportSlots[slot]);
+    if (hasAnyAppSupport) renderSupportModal(overview);
   }
 }
 
 function openSupportModal(data = null, source = 'app', slot = null) {
   let modalData = data;
-  let modalSlot = normalizeAppSupportSlot(slot || 'primary');
+  let modalSlot = slot || 'combined';
   if (!modalData) {
-    const defaultSlot = defaultAppSupportSlot();
-    if (!defaultSlot) return;
-    modalSlot = defaultSlot;
-    modalData = supportSlots[defaultSlot];
+    modalData = slot ? supportSlots[normalizeAppSupportSlot(slot)] : appSupportOverview();
   }
   if (!els.supportModal || !modalData || !modalData.hasContent) return;
   activeSupportData = modalData;

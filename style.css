@@ -3263,7 +3263,12 @@ body.has-support-modal { overflow: hidden; }
   background: linear-gradient(140deg, #fb7185 0%, #e11d48 62%, #9f1239 100%);
   box-shadow: 0 12px 24px -8px rgba(225, 29, 72, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
-.support-donate-btn { margin-bottom: 0.85rem; }
+.support-donate-links {
+  display: grid;
+  gap: 0.55rem;
+  margin-bottom: 0.85rem;
+}
+.support-donate-btn { width: 100%; }
 .support-subtitle {
   margin: 0 0 0.55rem;
   font-size: 0.86rem;

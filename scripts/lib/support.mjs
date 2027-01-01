@@ -115,6 +115,71 @@ export function normalizeSupportConfig(raw) {
   };
 }
 
+/**
+ * Display data for the generic app-wide support sheet (landing "ادعم التطبيق"
+ * button and footer link):
+ * - When only one slot has content, that slot's own sheet is reused as-is so
+ *   its owner title and donation label stay unchanged.
+ * - When both slots have content, one overview sheet is built with the base
+ *   app title/message/note, a donate link for every configured donation URL
+ *   (primary first, then secondary — labelled with its slot name when both
+ *   buttons would otherwise share the same label) and all cash wallets from
+ *   both slots (ids prefixed so copy buttons stay unique).
+ */
+export function buildAppSupportOverview(primary, secondary, baseConfig = {}) {
+  const slots = [normalizeSupportConfig(primary), normalizeSupportConfig(secondary)];
+  const active = slots.filter((slot) => slot.hasContent);
+  if (active.length === 0) return normalizeSupportConfig({});
+  if (active.length === 1) return active[0];
+
+  const [primarySlot, secondarySlot] = slots;
+  const base = normalizeSupportConfig({ ...baseConfig, name: '' });
+  const donateLinks = [];
+  if (primarySlot.donationUrl) {
+    donateLinks.push({
+      label: primarySlot.donationLabel,
+      url: primarySlot.donationUrl,
+    });
+  }
+  if (secondarySlot.donationUrl) {
+    const sameLabel =
+      Boolean(primarySlot.donationUrl) &&
+      secondarySlot.donationLabel === primarySlot.donationLabel;
+    const secondaryName =
+      secondarySlot.name || (secondarySlot.wallets[0] ? secondarySlot.wallets[0].label : '');
+    donateLinks.push({
+      label: sameLabel && secondaryName
+        ? `تبرع لـ ${secondaryName}`
+        : secondarySlot.donationLabel,
+      url: secondarySlot.donationUrl,
+    });
+  }
+  const wallets = [
+    ...primarySlot.wallets.map((wallet) => ({
+      id: `primary-${wallet.id}`,
+      label: wallet.label,
+      value: wallet.value,
+    })),
+    ...secondarySlot.wallets.map((wallet) => ({
+      id: `secondary-${wallet.id}`,
+      label: wallet.label,
+      value: wallet.value,
+    })),
+  ];
+  const firstLink = donateLinks[0];
+  return {
+    name: '',
+    title: base.title,
+    message: base.message,
+    note: base.note,
+    donationLabel: firstLink ? firstLink.label : base.donationLabel,
+    donationUrl: firstLink ? firstLink.url : '',
+    wallets,
+    donateLinks,
+    hasContent: donateLinks.length > 0 || wallets.length > 0,
+  };
+}
+
 function validateWalletRows(rawWallets, messages) {
   const wallets = [];
   let walletError = '';

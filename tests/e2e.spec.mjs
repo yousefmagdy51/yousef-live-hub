@@ -2980,14 +2980,18 @@ test('second app support slot starts empty and is ready for a cash number or don
   await page.keyboard.press('Escape');
   await expect(page.locator('#support-modal')).toBeHidden();
 
-  // Guests still get the primary support from support-config.js.
+  // Guests get the combined app-wide support sheet: base app title, both
+  // wallets and no donate button since neither slot has a link yet.
   await logout(page);
   await page.locator('#landing-support-btn').click();
-  await expect(page.locator('#support-title')).toHaveText('ادعم يوسف مجدي');
+  await expect(page.locator('#support-title')).toHaveText('ادعم يوسف لايف هب');
+  await expect(page.locator('#support-donate-link')).toBeHidden();
   wallets = page.locator('#support-wallets .support-wallet');
-  await expect(wallets).toHaveCount(1);
+  await expect(wallets).toHaveCount(2);
   await expect(wallets.nth(0).locator('.support-wallet-label')).toHaveText('يوسف مجدي');
   await expect(wallets.nth(0).locator('.support-wallet-value')).toHaveText('01224400611');
+  await expect(wallets.nth(1).locator('.support-wallet-label')).toHaveText('محمد علي');
+  await expect(wallets.nth(1).locator('.support-wallet-value')).toHaveText('01011112222');
   await page.keyboard.press('Escape');
   await expect(page.locator('#support-modal')).toBeHidden();
 
@@ -3096,6 +3100,145 @@ test('empty primary app support falls back to the second slot for landing and fo
   await expect(page.locator('#support-title')).toHaveText('ادعم محمد علي');
   await expect(page.locator('#support-donate-link')).toBeVisible();
   await expect(page.locator('#support-wallets .support-wallet')).toHaveCount(1);
+});
+
+test('landing and footer support sheets include a donation link saved in the second slot', async ({ page }) => {
+  const STATIC_SUPPORT = {
+    name: 'يوسف مجدي',
+    title: 'ادعم يوسف لايف هب',
+    message: 'لو التطبيق عجبك ساعدنا نكمّل.',
+    note: 'أي دعم بيفرق.',
+    donationLabel: 'تبرع للتطبيق',
+    donationUrl: '',
+    wallets: [{ id: 'cash-wallet', label: 'يوسف مجدي', value: '01224400611' }],
+  };
+  await setupApp(page, {
+    seed: {
+      users: [USER],
+      channels: [YT_CHANNEL],
+      appSupport: {
+        name: 'Ci9.joe',
+        donationUrl: '',
+        wallets: [{ label: 'yousef magdy', value: '01224400611' }],
+      },
+      appSupport2: {
+        name: 'Ci9.mogrem',
+        donationUrl: 'https://tikalert-eg.com/mgrimci9',
+        wallets: [{ label: 'محمد', value: '01011977952' }],
+      },
+    },
+    supportConfig: STATIC_SUPPORT,
+  });
+  await page.goto('/');
+  await page.evaluate(() => {
+    window.__copied = '';
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          window.__copied = text;
+        },
+      },
+    });
+  });
+
+  // Guest landing CTA opens the combined sheet: the second slot's donation
+  // link is visible even though the first slot has no link.
+  await expect(page.locator('#landing-support-btn')).toBeVisible();
+  await page.locator('#landing-support-btn').click();
+  await expect(page.locator('#support-modal')).toBeVisible();
+  await expect(page.locator('#support-title')).toHaveText('ادعم يوسف لايف هب');
+  const donateLink = page.locator('#support-donate-link');
+  await expect(donateLink).toBeVisible();
+  await expect(donateLink).toHaveText('تبرع للتطبيق');
+  await expect(donateLink).toHaveAttribute('href', 'https://tikalert-eg.com/mgrimci9');
+  await expect(page.locator('.support-donate-btn')).toHaveCount(1);
+  let wallets = page.locator('#support-wallets .support-wallet');
+  await expect(wallets).toHaveCount(2);
+  await expect(wallets.nth(0).locator('.support-wallet-label')).toHaveText('yousef magdy');
+  await expect(wallets.nth(0).locator('.support-wallet-value')).toHaveText('01224400611');
+  await expect(wallets.nth(1).locator('.support-wallet-label')).toHaveText('محمد');
+  await expect(wallets.nth(1).locator('.support-wallet-value')).toHaveText('01011977952');
+  await wallets.nth(1).locator('.support-wallet-copy').click();
+  expect(await page.evaluate(() => window.__copied)).toBe('01011977952');
+  await expect(page.locator('#support-message')).toHaveText('تم نسخ رقم محمد');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#support-modal')).toBeHidden();
+
+  // The footer link opens the same combined sheet for guests.
+  await page.locator('#footer-support-link').click();
+  await expect(page.locator('#support-title')).toHaveText('ادعم يوسف لايف هب');
+  await expect(page.locator('#support-donate-link')).toHaveAttribute(
+    'href',
+    'https://tikalert-eg.com/mgrimci9'
+  );
+  await expect(page.locator('#support-wallets .support-wallet')).toHaveCount(2);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#support-modal')).toBeHidden();
+
+  // Home cards still open their own slot sheet (each card keeps its owner).
+  await loginAs(page, USER);
+  await expect(page.locator('#support-card-title')).toHaveText('ادعم Ci9.joe');
+  await expect(page.locator('#support-card-title-2')).toHaveText('ادعم Ci9.mogrem');
+  await page.locator('#support-open-btn').click();
+  await expect(page.locator('#support-title')).toHaveText('ادعم Ci9.joe');
+  await expect(page.locator('#support-donate-link')).toBeHidden();
+  wallets = page.locator('#support-wallets .support-wallet');
+  await expect(wallets).toHaveCount(1);
+  await expect(wallets.nth(0).locator('.support-wallet-label')).toHaveText('yousef magdy');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#support-modal')).toBeHidden();
+
+  await page.locator('#support-open-btn-2').click();
+  await expect(page.locator('#support-title')).toHaveText('ادعم Ci9.mogrem');
+  await expect(page.locator('#support-donate-link')).toBeVisible();
+  await expect(page.locator('#support-donate-link')).toHaveAttribute(
+    'href',
+    'https://tikalert-eg.com/mgrimci9'
+  );
+  wallets = page.locator('#support-wallets .support-wallet');
+  await expect(wallets).toHaveCount(1);
+  await expect(wallets.nth(0).locator('.support-wallet-label')).toHaveText('محمد');
+});
+
+test('combined app support sheet shows both donation links when both slots have one', async ({ page }) => {
+  await setupApp(page, {
+    seed: {
+      users: [USER],
+      channels: [YT_CHANNEL],
+      appSupport: {
+        name: 'Ci9.joe',
+        donationUrl: 'https://example.com/donate/joe',
+        wallets: [{ label: 'yousef magdy', value: '01224400611' }],
+      },
+      appSupport2: {
+        name: 'Ci9.mogrem',
+        donationUrl: 'https://example.com/donate/mogrem',
+        wallets: [{ label: 'محمد', value: '01011977952' }],
+      },
+    },
+    supportConfig: {
+      name: 'يوسف مجدي',
+      title: 'ادعم يوسف لايف هب',
+      message: 'لو التطبيق عجبك ساعدنا نكمّل.',
+      note: 'أي دعم بيفرق.',
+      donationLabel: 'تبرع للتطبيق',
+      donationUrl: '',
+      wallets: [],
+    },
+  });
+  await page.goto('/');
+  await page.locator('#landing-support-btn').click();
+  await expect(page.locator('#support-modal')).toBeVisible();
+  const links = page.locator('.support-donate-btn');
+  await expect(links).toHaveCount(2);
+  await expect(links.nth(0)).toHaveAttribute('id', 'support-donate-link');
+  await expect(links.nth(0)).toHaveText('تبرع للتطبيق');
+  await expect(links.nth(0)).toHaveAttribute('href', 'https://example.com/donate/joe');
+  await expect(links.nth(1)).toHaveText('تبرع لـ Ci9.mogrem');
+  await expect(links.nth(1)).toHaveAttribute('href', 'https://example.com/donate/mogrem');
+  await expect(links.nth(1)).toHaveAttribute('target', '_blank');
+  await expect(links.nth(1)).toHaveAttribute('rel', 'noopener noreferrer');
 });
 
 // ---------------------------------------------------------------------------
