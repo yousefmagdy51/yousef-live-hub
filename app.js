@@ -135,6 +135,11 @@ const els = {
   chatSendBtn: $('chat-send-btn'),
   chatFormMessage: $('chat-form-message'),
   chatAiPanel: $('chat-ai-panel'),
+  chatProfileRow: $('chat-profile-row'),
+  chatProfileAvatar: $('chat-profile-avatar'),
+  chatProfileUploadBtn: $('chat-profile-upload-btn'),
+  chatProfileInput: $('chat-profile-input'),
+  chatProfileMessage: $('chat-profile-message'),
   chatAiReviewBtn: $('chat-ai-review-btn'),
   chatAiClearBtn: $('chat-ai-clear-btn'),
   chatAiStatus: $('chat-ai-status'),
@@ -575,7 +580,10 @@ function fillAvatar(container, photoURL, name, seed) {
   initial.textContent = avatarInitial(name);
   container.replaceChildren(initial);
   const url = typeof photoURL === 'string' ? photoURL.trim() : '';
-  if (url && isSafeHttpsUrl(url)) {
+  // Uploaded profile pictures are small resized data URLs (see the chat
+  // profile-picture upload); account photos are https URLs. Both are safe.
+  const isDataImage = /^data:image\/(?:jpeg|png|webp);base64,/i.test(url);
+  if (url && (isSafeHttpsUrl(url) || isDataImage)) {
     const img = document.createElement('img');
     img.className = 'user-avatar-img';
     img.alt = '';
@@ -1199,6 +1207,40 @@ async function createFirebaseBackend() {
       await storeSdk.setDoc(
         storeSdk.doc(db, 'users', uid),
         { aliasName: clean, updatedAt: storeSdk.serverTimestamp() },
+        { merge: true },
+      );
+      return clean;
+    },
+
+    // Uploaded profile picture (small resized data URL) at
+    // users/{uid}.profilePhotoURL. Chat-only: the Auth photoURL used by the
+    // home header is never touched, and messages snapshot this URL so other
+    // members see the same picture.
+    async getProfilePhoto(uid) {
+      if (!uid || !auth.currentUser || auth.currentUser.uid !== uid) return '';
+      const snapshot = await storeSdk.getDoc(storeSdk.doc(db, 'users', uid));
+      if (!snapshot.exists()) return '';
+      const data = snapshot.data() || {};
+      const value = typeof data.profilePhotoURL === 'string' ? data.profilePhotoURL : '';
+      return /^data:image\/(?:jpeg|png|webp);base64,/i.test(value) ? value.slice(0, 65536) : '';
+    },
+
+    async setProfilePhoto(uid, profilePhotoURL) {
+      const user = auth.currentUser;
+      if (!user || user.uid !== uid) {
+        const error = new Error('no current user');
+        error.code = 'auth/no-current-user';
+        throw error;
+      }
+      const clean = String(profilePhotoURL || '');
+      if (clean && !/^data:image\/(?:jpeg|png|webp);base64,/.test(clean)) {
+        const error = new Error('invalid profile photo');
+        error.code = 'invalid-argument';
+        throw error;
+      }
+      await storeSdk.setDoc(
+        storeSdk.doc(db, 'users', uid),
+        { profilePhotoURL: clean, updatedAt: storeSdk.serverTimestamp() },
         { merge: true },
       );
       return clean;
@@ -3130,6 +3172,29 @@ async function onAuthUser(user) {
   }
   if (els.aliasMessage) hideFormMessage(els.aliasMessage);
 
+  // Hydrate the uploaded chat profile picture the same way (Firestore
+  // `users/{uid}.profilePhotoURL` first, per-device localStorage fallback).
+  // It only affects how this user's chat avatar renders; the Auth photoURL
+  // used elsewhere is left exactly as it was.
+  if (typeof backend.getProfilePhoto === 'function') {
+    try {
+      const serverPhoto = await backend.getProfilePhoto(user.uid);
+      if (epoch !== authEpoch) return;
+      if (state.user && state.user.uid === user.uid) {
+        state.user.profilePhotoURL = isProfilePhotoDataUrl(serverPhoto) ? serverPhoto : '';
+        writeLocalProfilePhoto(user.uid, state.user.profilePhotoURL);
+      }
+    } catch {
+      if (epoch !== authEpoch) return;
+      const localPhoto = readLocalProfilePhoto(user.uid);
+      if (localPhoto && state.user && state.user.uid === user.uid) state.user.profilePhotoURL = localPhoto;
+    }
+  } else {
+    const localPhoto = readLocalProfilePhoto(user.uid);
+    if (localPhoto) state.user.profilePhotoURL = localPhoto;
+  }
+  if (els.chatProfileMessage) hideFormMessage(els.chatProfileMessage);
+
   if (isNewUser) {
     stopChatSubscriptions();
     stopAdminSubscriptions();
@@ -3423,7 +3488,7 @@ function registerServiceWorker() {
   else window.addEventListener('load', start, { once: true });
 }
 
-const APP_VERSION = '2.8.9';
+const APP_VERSION = '2.8.10';
 const APP_RELEASE_URL = 'https://github.com/yousefmagdy51/yousef-live-hub/releases/latest';
 
 function isNativeDesktop() {
@@ -3562,6 +3627,200 @@ function canCurrentUserWriteChat() {
   return chatMode === 'all';
 }
 
+// ---------------------------------------------------------------------------
+// Chat profile picture (uploaded from the device, shown beside the name in
+// chat messages instead of the initial-letter avatar)
+// ---------------------------------------------------------------------------
+// The picked image is validated (JPEG/PNG/WebP, max 2MB source), centre-
+// cropped to a square and resized to a small JPEG data URL so it stays
+// light in Firestore. It is saved on the user's own `users/{uid}` document
+// (mirrored to a per-user localStorage fallback) and snapshotted into each
+// new chat message's photoURL, so every member sees the same picture.
+// Without an uploaded picture everything renders exactly as before: the
+// account (Google) photo when present, otherwise the initial letter.
+
+const PROFILE_PHOTO_MAX_SOURCE_BYTES = 2 * 1024 * 1024;
+const PROFILE_PHOTO_MAX_DATA_LENGTH = 65536;
+const PROFILE_PHOTO_TARGET_LENGTH = 32768;
+const PROFILE_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const PROFILE_PHOTO_STORAGE_PREFIX = 'ylh-profile-photo:';
+let chatProfileBusy = false;
+
+function isProfilePhotoDataUrl(value) {
+  return (
+    typeof value === 'string' &&
+    value.length <= PROFILE_PHOTO_MAX_DATA_LENGTH &&
+    /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value)
+  );
+}
+
+function readLocalProfilePhoto(uid) {
+  if (!uid) return '';
+  try {
+    const value = window.localStorage.getItem(`${PROFILE_PHOTO_STORAGE_PREFIX}${uid}`) || '';
+    return isProfilePhotoDataUrl(value) ? value : '';
+  } catch {
+    return '';
+  }
+}
+
+function writeLocalProfilePhoto(uid, dataUrl) {
+  if (!uid) return;
+  try {
+    if (dataUrl) window.localStorage.setItem(`${PROFILE_PHOTO_STORAGE_PREFIX}${uid}`, dataUrl);
+    else window.localStorage.removeItem(`${PROFILE_PHOTO_STORAGE_PREFIX}${uid}`);
+  } catch {
+    // Ignore storage failures (private mode / quota).
+  }
+}
+
+function syncChatProfileUI() {
+  if (!els.chatProfileRow) return;
+  const user = state.user;
+  els.chatProfileRow.hidden = !user;
+  if (!user) return;
+  if (els.chatProfileAvatar) {
+    fillAvatar(
+      els.chatProfileAvatar,
+      user.profilePhotoURL || user.photoURL || '',
+      userDisplayName(user),
+      user.uid,
+    );
+  }
+  if (els.chatProfileUploadBtn && !chatProfileBusy) {
+    els.chatProfileUploadBtn.textContent = user.profilePhotoURL ? 'تغيير الصورة الشخصية' : 'رفع صورة شخصية';
+  }
+}
+
+function validateProfilePhotoFile(file) {
+  if (!file) return 'اختر صورة الأول';
+  if (!PROFILE_PHOTO_TYPES.includes(file.type)) return 'نوع الصورة مش مدعوم، اختر JPG أو PNG أو WebP';
+  if (file.size > PROFILE_PHOTO_MAX_SOURCE_BYTES) return 'الصورة كبيرة أوي، الحد 2 ميجابايت';
+  return '';
+}
+
+async function loadProfileImageSource(file) {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      return { source: bitmap, width: bitmap.width, height: bitmap.height, release: () => bitmap.close && bitmap.close() };
+    } catch {
+      try {
+        const bitmap = await createImageBitmap(file);
+        return { source: bitmap, width: bitmap.width, height: bitmap.height, release: () => bitmap.close && bitmap.close() };
+      } catch {
+        // Fall through to the <img> decoder below.
+      }
+    }
+  }
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () =>
+      resolve({
+        source: img,
+        width: img.naturalWidth,
+        height: img.naturalHeight,
+        release: () => URL.revokeObjectURL(objectUrl),
+      });
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('مش قادرين نقرا الصورة دي، جرب صورة تانية'));
+    };
+    img.src = objectUrl;
+  });
+}
+
+async function makeProfilePhotoDataUrl(file) {
+  const validationError = validateProfilePhotoFile(file);
+  if (validationError) throw new Error(validationError);
+
+  const loaded = await loadProfileImageSource(file);
+  try {
+    const { source, width, height } = loaded;
+    if (!width || !height) throw new Error('مش قادرين نقرا الصورة دي، جرب صورة تانية');
+
+    // Centre-crop to a square, then downscale until the data URL is small
+    // enough to live comfortably in Firestore message documents.
+    const side = Math.min(width, height);
+    const sx = Math.floor((width - side) / 2);
+    const sy = Math.floor((height - side) / 2);
+    const attempts = [
+      [128, 0.75],
+      [128, 0.6],
+      [96, 0.65],
+      [96, 0.5],
+    ];
+    let dataUrl = '';
+    for (const [size, quality] of attempts) {
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('مش قادرين نجهز الصورة دي، جرب تاني');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, size, size);
+      ctx.drawImage(source, sx, sy, side, side, 0, 0, size, size);
+      dataUrl = canvas.toDataURL('image/jpeg', quality);
+      if (dataUrl.length <= PROFILE_PHOTO_TARGET_LENGTH) break;
+    }
+    if (!isProfilePhotoDataUrl(dataUrl)) {
+      throw new Error('الصورة كبيرة أوي بعد التجهيز، جرب صورة تانية');
+    }
+    return dataUrl;
+  } finally {
+    loaded.release();
+  }
+}
+
+async function handleChatProfileFileChange() {
+  const input = els.chatProfileInput;
+  const file = input && input.files && input.files.length ? input.files[0] : null;
+  if (!input || !file || !state.user || chatProfileBusy) {
+    if (input) input.value = '';
+    return;
+  }
+  const uid = state.user.uid;
+  if (els.chatProfileMessage) hideFormMessage(els.chatProfileMessage);
+
+  chatProfileBusy = true;
+  setBusy(els.chatProfileUploadBtn, true);
+  if (els.chatProfileUploadBtn) els.chatProfileUploadBtn.textContent = 'جاري تجهيز الصورة…';
+  try {
+    const dataUrl = await makeProfilePhotoDataUrl(file);
+    let savedOnServer = false;
+    try {
+      if (typeof backend.setProfilePhoto === 'function') {
+        await backend.setProfilePhoto(uid, dataUrl);
+        savedOnServer = true;
+      }
+    } catch {
+      // Rules/offline: keep the picture on this device only (localStorage
+      // fallback) and say so honestly instead of failing the upload.
+      savedOnServer = false;
+    }
+    if (!state.user || state.user.uid !== uid) return;
+    state.user.profilePhotoURL = dataUrl;
+    writeLocalProfilePhoto(uid, dataUrl);
+    syncChatProfileUI();
+    renderChatMessages();
+    const message = savedOnServer
+      ? 'تم حفظ الصورة الشخصية'
+      : 'اتحفظت الصورة على الجهاز ده بس دلوقتي، وهتتزامن مع حسابك لما يتوصل بالحساب';
+    if (els.chatProfileMessage) showFormMessage(els.chatProfileMessage, message, 'success');
+    showToast('تم حفظ الصورة الشخصية', 'success');
+  } catch (error) {
+    const message = error && error.message ? String(error.message) : 'مش قادرين نرفع الصورة دي، جرب تاني';
+    if (els.chatProfileMessage) showFormMessage(els.chatProfileMessage, message);
+    showToast(message, 'error');
+  } finally {
+    chatProfileBusy = false;
+    setBusy(els.chatProfileUploadBtn, false);
+    syncChatProfileUI();
+    if (input) input.value = '';
+  }
+}
+
 function renderChatState() {
   const signedIn = Boolean(state.user);
   const isAdmin = Boolean(state.isAdmin);
@@ -3594,6 +3853,7 @@ function renderChatState() {
   }
   if (els.chatSendBtn) els.chatSendBtn.disabled = !canWrite || chatSendBusy;
   if (els.chatForm) els.chatForm.classList.toggle('is-disabled', !canWrite);
+  syncChatProfileUI();
   renderChatAi();
 }
 
@@ -3992,8 +4252,16 @@ function renderChatMessages() {
     if (msg.id) wrap.dataset.id = msg.id;
 
     const displayName = msg.displayName || 'عضو';
-    const ownPhoto = mine && state.user ? state.user.photoURL : '';
-    const avatar = createUserAvatar(msg.photoURL || ownPhoto, displayName, msg.uid || displayName, 'chat-avatar');
+    // An uploaded profile picture wins for the sender's own messages (so all
+    // of them switch together); otherwise the message's stored photoURL is
+    // used exactly as before, with the initial-letter fallback in fillAvatar.
+    const ownPhoto = mine && state.user ? state.user.profilePhotoURL || state.user.photoURL || '' : '';
+    const avatar = createUserAvatar(
+      mine ? ownPhoto || msg.photoURL || '' : msg.photoURL || '',
+      displayName,
+      msg.uid || displayName,
+      'chat-avatar',
+    );
     wrap.appendChild(avatar);
 
     const content = document.createElement('div');
@@ -4084,9 +4352,13 @@ async function handleChatSubmit(event) {
     await backend.sendChatMessage({
       text,
       uid: state.user.uid,
-      // Keep values within the Firestore rules limits (80 / 500 chars).
+      // Keep values within the Firestore rules limits (80 chars for the name;
+      // the resized profile-photo data URL fits the raised photoURL limit,
+      // account photos stay within the old 500-char slice).
       displayName: String(userDisplayName(state.user)).slice(0, 80),
-      photoURL: String(state.user.photoURL || '').slice(0, 500),
+      photoURL: state.user.profilePhotoURL
+        ? String(state.user.profilePhotoURL).slice(0, PROFILE_PHOTO_MAX_DATA_LENGTH)
+        : String(state.user.photoURL || '').slice(0, 500),
     });
     if (els.chatInput) {
       els.chatInput.value = '';
@@ -5192,6 +5464,16 @@ function bindEvents() {
   }
   if (els.chatForm) {
     els.chatForm.addEventListener('submit', handleChatSubmit);
+  }
+  if (els.chatProfileUploadBtn) {
+    els.chatProfileUploadBtn.addEventListener('click', () => {
+      if (els.chatProfileInput && !chatProfileBusy) els.chatProfileInput.click();
+    });
+  }
+  if (els.chatProfileInput) {
+    els.chatProfileInput.addEventListener('change', () => {
+      void handleChatProfileFileChange();
+    });
   }
   if (els.chatModeToggle) {
     els.chatModeToggle.addEventListener('click', handleChatModeToggle);

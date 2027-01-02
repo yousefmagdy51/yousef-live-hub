@@ -3793,3 +3793,18 @@ svg {
 .brand-mark-home::after {
   transform: scale(0.82);
 }
+
+/* Chat profile picture upload row (inside the chat panel only, v2.8.10).
+   Reuses the existing chat avatar size and small secondary button; the row
+   only appears for signed-in users, so the guest chat layout is unchanged. */
+
+.chat-profile-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.65rem;
+}
+
+.chat-profile-message {
+  margin: 0 0 0.65rem;
+}

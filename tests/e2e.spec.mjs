@@ -1487,6 +1487,130 @@ test('alias name validates input and clearing it restores the original name', as
   await expect(page.locator('#alias-current-name')).toHaveText('viewer');
 });
 
+test('uploaded chat profile picture replaces the initial, persists on the account and is snapshotted into new messages', async ({ page }) => {
+  await setupApp(page, { seed: { users: [USER], channels: [YT_CHANNEL] } });
+  await page.goto('/');
+  await loginAs(page, USER);
+
+  await page.locator('#bottom-nav-chat').click();
+  await expect(page.locator('#chat-screen')).toBeVisible();
+  await expect(page.locator('#chat-profile-row')).toBeVisible();
+  await expect(page.locator('#chat-profile-upload-btn')).toHaveText('رفع صورة شخصية');
+  await expect(page.locator('#chat-profile-avatar .user-avatar-initial')).toHaveText('V');
+  await expect(page.locator('#chat-profile-avatar .user-avatar-img')).toHaveCount(0);
+  const initialAvatarBox = await page.locator('#chat-profile-avatar').evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    return { width: rect.width, height: rect.height };
+  });
+
+  // Without an uploaded picture the initial-letter fallback is unchanged.
+  await page.locator('#chat-input').fill('قبل الصورة');
+  await page.locator('#chat-send-btn').click();
+  await expect(page.locator('#chat-messages .chat-msg')).toHaveCount(1);
+  await expect(page.locator('#chat-messages .chat-msg').first().locator('.user-avatar-initial')).toHaveText('V');
+  await expect(page.locator('#chat-messages .chat-msg').first().locator('.user-avatar-img')).toHaveCount(0);
+
+  // Upload a generated 240x160 PNG; the app centre-crops and resizes it.
+  await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 240;
+    canvas.height = 160;
+    const ctx = canvas.getContext('2d');
+    const gradient = ctx.createLinearGradient(0, 0, 240, 160);
+    gradient.addColorStop(0, '#22d3ee');
+    gradient.addColorStop(1, '#e11d48');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 240, 160);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(120, 80, 36, 0, Math.PI * 2);
+    ctx.fill();
+    canvas.toBlob((blob) => {
+      const file = new File([blob], 'profile.png', { type: 'image/png' });
+      const input = document.getElementById('chat-profile-input');
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, 'image/png');
+  });
+
+  await expect(page.locator('#chat-profile-message')).toHaveText('تم حفظ الصورة الشخصية');
+  await expect(page.locator('#chat-profile-upload-btn')).toHaveText('تغيير الصورة الشخصية');
+  await expect(page.locator('#chat-profile-avatar .user-avatar-img')).toHaveCount(1);
+  const profileSrc = await page.locator('#chat-profile-avatar .user-avatar-img').getAttribute('src');
+  expect(profileSrc.startsWith('data:image/jpeg;base64,')).toBe(true);
+
+  // The picture is stored on the account and the earlier own message now
+  // renders with it too (same circular avatar box, just the photo).
+  let db = await readDb(page);
+  const record = db.users.find((user) => user.uid === USER.uid);
+  expect(record.profilePhotoURL).toBe(profileSrc);
+  await expect(page.locator('#chat-messages .chat-msg').first().locator('.user-avatar-img')).toHaveCount(1);
+  const avatarBox = await page.locator('#chat-messages .chat-msg .chat-avatar').first().evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    return { width: rect.width, height: rect.height };
+  });
+  expect(avatarBox).toEqual(initialAvatarBox);
+
+  // New messages snapshot the picture so other members see it as well.
+  await page.locator('#chat-input').fill('بعد الصورة');
+  await page.locator('#chat-send-btn').click();
+  await expect(page.locator('#chat-messages .chat-msg')).toHaveCount(2);
+  await expect(page.locator('#chat-messages .chat-msg').nth(1).locator('.user-avatar-img')).toHaveCount(1);
+  db = await readDb(page);
+  const sent = db.chatMessages.find((message) => message.text === 'بعد الصورة');
+  expect(sent.photoURL).toBe(profileSrc);
+
+  // It survives logout and login again (stored on the account, not the page).
+  await page.locator('#chat-back-btn').click();
+  await expect(page.locator('#home-screen')).toBeVisible();
+  await page.locator('#logout-btn').click();
+  await expect(page.locator('#auth-screen')).toBeVisible();
+  await loginAs(page, USER);
+  await page.locator('#bottom-nav-chat').click();
+  await expect(page.locator('#chat-screen')).toBeVisible();
+  await expect(page.locator('#chat-profile-upload-btn')).toHaveText('تغيير الصورة الشخصية');
+  const restoredSrc = await page.locator('#chat-profile-avatar .user-avatar-img').getAttribute('src');
+  expect(restoredSrc).toBe(profileSrc);
+  await expect(page.locator('#chat-messages .chat-msg').nth(1).locator('.user-avatar-img')).toHaveCount(1);
+});
+
+test('chat profile picture upload rejects unsupported types and oversized files', async ({ page }) => {
+  await setupApp(page, { seed: { users: [USER], channels: [YT_CHANNEL] } });
+  await page.goto('/');
+  await loginAs(page, USER);
+  await page.locator('#bottom-nav-chat').click();
+  await expect(page.locator('#chat-screen')).toBeVisible();
+
+  const dispatchFile = (kind) =>
+    page.evaluate((fileKind) => {
+      const input = document.getElementById('chat-profile-input');
+      let file;
+      if (fileKind === 'text') {
+        file = new File(['hello'], 'notes.txt', { type: 'text/plain' });
+      } else {
+        file = new File([new Uint8Array(2 * 1024 * 1024 + 1)], 'big.jpg', { type: 'image/jpeg' });
+      }
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, kind);
+
+  await dispatchFile('text');
+  await expect(page.locator('#chat-profile-message')).toHaveText('نوع الصورة مش مدعوم، اختر JPG أو PNG أو WebP');
+
+  await dispatchFile('big');
+  await expect(page.locator('#chat-profile-message')).toHaveText('الصورة كبيرة أوي، الحد 2 ميجابايت');
+
+  // Nothing was saved: the initial-letter fallback is still shown.
+  await expect(page.locator('#chat-profile-avatar .user-avatar-img')).toHaveCount(0);
+  await expect(page.locator('#chat-profile-avatar .user-avatar-initial')).toHaveText('V');
+  const db = await readDb(page);
+  expect(db.users.find((user) => user.uid === USER.uid).profilePhotoURL || '').toBe('');
+});
+
 test('all UI icons render 18% smaller while their containers keep the same size', async ({ page }) => {
   await setupApp(page, { seed: { users: [USER], channels: [YT_CHANNEL, MANUAL_TIKTOK] } });
   await page.goto('/');

@@ -99,18 +99,25 @@ service cloud.firestore {
     }
 
     // Per-user profile shown inside the app. Only the owner can read or
-    // write their own document, and only the in-app alias name is stored:
+    // write their own document; stored here are the in-app alias name and
+    // the uploaded chat profile picture (a small resized data URL, also
+    // snapshotted into that user's chat messages so others can see it):
     // signing in with Google/email is unaffected, and old chat messages keep
-    // the name snapshot they were sent with.
+    // the name/photo snapshot they were sent with.
     match /users/{uid} {
       allow get: if signedIn() && request.auth.uid == uid;
       allow list: if false;
       allow create, update: if signedIn()
         && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['aliasName', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['aliasName', 'profilePhotoURL', 'updatedAt'])
         && (!('aliasName' in request.resource.data)
           || (request.resource.data.aliasName is string
             && request.resource.data.aliasName.size() <= 80))
+        && (!('profilePhotoURL' in request.resource.data)
+          || (request.resource.data.profilePhotoURL is string
+            && request.resource.data.profilePhotoURL.size() <= 65536
+            && (request.resource.data.profilePhotoURL == ''
+              || request.resource.data.profilePhotoURL.matches('^data:image/(jpeg|png|webp);base64,.+'))))
         && request.resource.data.updatedAt == request.time;
       allow delete: if signedIn() && request.auth.uid == uid;
     }
@@ -149,7 +156,9 @@ service cloud.firestore {
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() <= 80
         && request.resource.data.photoURL is string
-        && request.resource.data.photoURL.size() <= 500
+        // Account photos are short https URLs; an uploaded chat profile
+        // picture is a small resized data URL snapshot (<= 65536 chars).
+        && request.resource.data.photoURL.size() <= 65536
         && request.resource.data.createdAt == request.time;
     }
 

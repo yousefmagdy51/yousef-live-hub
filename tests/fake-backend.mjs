@@ -59,6 +59,7 @@ export function installFakeBackend(seed = {}) {
         emailVerified: user.emailVerified !== false,
         displayName: user.displayName || '',
         aliasName: user.aliasName || '',
+        profilePhotoURL: user.profilePhotoURL || '',
         photoURL: user.photoURL || '',
       });
       if (user.admin) {
@@ -152,6 +153,7 @@ export function installFakeBackend(seed = {}) {
       emailVerified: user.emailVerified === true,
       displayName: user.displayName || '',
       aliasName: user.aliasName || '',
+      profilePhotoURL: user.profilePhotoURL || '',
       photoURL: user.photoURL || '',
     };
   }
@@ -343,6 +345,7 @@ export function installFakeBackend(seed = {}) {
         emailVerified: true,
         displayName: googleUser.displayName || '',
         aliasName: googleUser.aliasName || '',
+        profilePhotoURL: googleUser.profilePhotoURL || '',
         photoURL: googleUser.photoURL || '',
       };
       db.users.push(user);
@@ -382,6 +385,7 @@ export function installFakeBackend(seed = {}) {
         emailVerified: false,
         displayName: '',
         aliasName: '',
+        profilePhotoURL: '',
         photoURL: '',
       };
       db.users.push(user);
@@ -458,6 +462,30 @@ export function installFakeBackend(seed = {}) {
         if (chars < 2 || chars > 30 || /[<>]/.test(clean)) throw fail('invalid-argument');
       }
       user.aliasName = clean;
+      persist();
+      return clean;
+    },
+
+    // Uploaded chat profile picture (`users/{uid}.profilePhotoURL` in
+    // production): owner-only, small resized data URL. The account photoURL
+    // is left untouched, mirroring the real backend.
+    async getProfilePhoto(uid) {
+      const user = requireSignedIn();
+      if (uid !== user.uid) throw fail('permission-denied');
+      return user.profilePhotoURL || '';
+    },
+
+    async setProfilePhoto(uid, profilePhotoURL) {
+      const user = requireSignedIn();
+      if (uid !== user.uid) throw fail('permission-denied');
+      const clean = String(profilePhotoURL || '');
+      if (
+        clean &&
+        (clean.length > 65536 || !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(clean))
+      ) {
+        throw fail('invalid-argument');
+      }
+      user.profilePhotoURL = clean;
       persist();
       return clean;
     },
@@ -679,6 +707,8 @@ export function installFakeBackend(seed = {}) {
       if (db.chatMode === 'admins' && !isAdmin) throw fail('permission-denied');
       const clean = String(text || '');
       if (clean.length < 1 || clean.length > 500) throw fail('invalid-argument');
+      const cleanPhoto = String(photoURL || '');
+      if (cleanPhoto.length > 65536) throw fail('invalid-argument');
       db.chatSeq += 1;
       db.chatMessages.push({
         id: `msg-${db.chatSeq}`,
